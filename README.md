@@ -43,13 +43,15 @@
    npm run build
    ```
 
-2. 将 `dist/qbreeze-0.1.0.zip` 解压到 qB 能读取的独立目录，保留顶层 `public/`。也可以直接复制 `dist/public/`。构建会生成对应的 `.sha256` 校验文件。
+2. 将 `dist/qbreeze-0.1.1.zip` 解压到 qB 能读取的独立目录，保留顶层 `public/`。也可以直接复制 `dist/public/`。构建会生成对应的 `.sha256` 校验文件。
 3. 记下当前的替代界面路径并保留旧目录。在 qB **选项 → WebUI** 中启用替代 WebUI，填入包含 `public/` 的父目录。比如文件为 `/ui/qbreeze/public/index.html`，则填写 `/ui/qbreeze`。Docker 部署需填容器内路径。
 4. 保存并刷新原有 qB 地址。使用反向代理子路径时，入口需以 `/` 结束，静态文件与 `api/v2/` 必须由同一路径转发到 qB。
 
 ### iPhone
 
 在 Safari 通过 HTTPS 打开 qB 地址，从分享菜单选择“添加到主屏幕”。如果系统提供“作为网页 App 打开”选项，请将其开启。首次从主屏幕打开时可能需要重新登录。外观可在**更多 → 界面与显示**选择跟随系统、浅色或深色。
+
+如果反向代理要求登录，请先在同一个浏览器中完成登录。清单使用同源相对路径，并按 [Web App Manifest 的凭据要求](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest) 声明 `crossorigin="use-credentials"`，无需给清单单独开放匿名访问。
 
 Service Worker 只缓存应用静态资源，离线时显示重连入口。任务列表、凭据、API 响应和操作请求不写入该缓存。显示偏好和站点简称默认保存在本机，手动备份后，同一个 qB 实例的其他登录设备也能读取这些偏好。
 
