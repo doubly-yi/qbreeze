@@ -1,0 +1,85 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+
+test('iOS install has local standalone metadata, icons in real PNG sizes, and a relative scope', () => {
+  const html = readFileSync('index.html', 'utf8')
+  assert.match(html, /name="apple-mobile-web-app-capable" content="yes"/)
+  assert.match(html, /name="apple-mobile-web-app-status-bar-style" content="default"/)
+  assert.match(html, /name="viewport"[^>]+viewport-fit=cover/)
+  assert.match(html, /rel="apple-touch-icon" href="\.\/apple-touch-icon\.png"/)
+  const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'))
+  assert.equal(manifest.display, 'standalone')
+  assert.equal(manifest.scope, './')
+  assert.equal(manifest.start_url, './')
+  for (const [file, pixels] of [
+    ['apple-touch-icon.png', 180],
+    ['icon-192.png', 192],
+    ['icon-512.png', 512],
+  ] as const) {
+    const png = readFileSync('public/' + file)
+    assert.equal(png.readUInt32BE(16), pixels)
+    assert.equal(png.readUInt32BE(20), pixels)
+  }
+  assert.equal(
+    manifest.icons.some((v: { purpose: string }) => v.purpose === 'maskable'),
+    true,
+  )
+})
+test('service worker never intercepts API, foreign URLs, query strings or mutations, and network wins on navigation', async () => {
+  const events: Record<string, (e: any) => void> = {}
+  const cacheNames: string[] = []
+  const shell = new Response('offline')
+  const script = readFileSync('scripts/sw.js', 'utf8')
+    .replace('__STATIC_ASSETS__', JSON.stringify(['index.html', 'assets/app.js', 'icon.svg']))
+    .replace('__REVISION__', 'test')
+  const scope = 'https://example.test/nested/'
+  let online = true
+  const env = {
+    URL,
+    Request,
+    Response,
+    self: {
+      registration: { scope },
+      addEventListener: (k: string, f: () => void) => (events[k] = f),
+      clients: { claim: () => {} },
+      skipWaiting: () => {},
+    },
+    caches: {
+      open: async (k: string) => {
+        cacheNames.push(k)
+        return { match: () => shell }
+      },
+      match: () => shell,
+    },
+    fetch: async () => {
+      if (!online) throw new Error('offline')
+      return new Response('live')
+    },
+  }
+  runInNewContext(script, env)
+  function ask(path: string, method = 'GET', mode = 'cors') {
+    let intercepted: Promise<Response> | undefined
+    events.fetch({
+      request: { method, mode, url: new URL(path, scope).href },
+      respondWith: (r: Promise<Response>) => (intercepted = r),
+    })
+    return intercepted
+  }
+  for (const path of [
+    'api/v2/sync/maindata',
+    'api/v2/torrents/export?hash=x',
+    './?magnet=a',
+    'other',
+    'https://other.test/nested/assets/app.js',
+  ]) {
+    assert.equal(ask(path), undefined)
+  }
+  assert.equal(ask('assets/app.js', 'POST'), undefined)
+  assert.equal(ask('api/v2/app/preferences', 'GET', 'navigate'), undefined)
+  assert.equal(ask('?login=1', 'GET', 'navigate'), undefined)
+  assert.equal(await (await ask('./', 'GET', 'navigate'))?.text(), 'live')
+  online = false
+  assert.equal(await (await ask('./', 'GET', 'navigate'))?.text(), 'offline')
+})

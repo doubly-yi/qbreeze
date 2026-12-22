@@ -1,0 +1,39 @@
+import { columns, defaultColumns } from './columns.ts'
+import type { Aliases } from './model.ts'
+
+export const displayKey = 'qbreeze.display.v1'
+export function minWidth(key: string) {
+  return key === 'name' ? 165 : Math.max(64, columns[key].length * 13 + 23)
+}
+export function readDisplay(input: unknown) {
+  const raw = input && typeof input === 'object' ? (input as Record<string, any>) : {}
+  const valid = Array.isArray(raw.columns)
+    ? raw.columns.filter((k: unknown) => typeof k === 'string' && k !== 'name' && Object.hasOwn(columns, k))
+    : null
+  const aliases: Aliases = {}
+  const widths: Record<string, number> = {}
+  for (const [key, width] of Object.entries(raw.widths || {})) {
+    if (Object.hasOwn(columns, key) && typeof width === 'number' && width >= minWidth(key) && width <= 1200)
+      widths[key] = Math.round(width)
+  }
+  for (const [key, value] of Object.entries(raw.aliases || {})) {
+    if (
+      /^[a-z0-9.[\]:_-]{1,253}$/i.test(key) &&
+      typeof value === 'string' &&
+      value.trim() &&
+      key !== '__proto__'
+    )
+      aliases[key] = value.trim().slice(0, 32)
+  }
+  return {
+    theme: raw.theme === 'dark' ? 'dark' : raw.theme === 'light' ? 'light' : 'auto',
+    columns: valid ? ['name', ...new Set<string>(valid)] : [...defaultColumns],
+    binary: raw.binary === true,
+    dense: raw.dense === true,
+    refresh: [0, 1000, 2000, 3000, 5000, 10000, 30000].includes(raw.refresh) ? Number(raw.refresh) : 0,
+    sort: typeof raw.sort === 'string' && Object.hasOwn(columns, raw.sort) ? (raw.sort as string) : 'added_on',
+    desc: raw.desc !== false,
+    aliases,
+    widths,
+  }
+}
