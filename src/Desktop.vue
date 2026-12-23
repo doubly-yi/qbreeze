@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import {
   ArrowDown,
   ArrowUp,
@@ -10,8 +10,6 @@ import {
   Folder,
   Globe,
   ChevronRight,
-  ChartNoAxesColumn,
-  LayoutGrid,
   Settings,
   Columns3,
   Plus,
@@ -21,8 +19,9 @@ import {
   X,
   Check,
   PanelLeft,
+  PanelRight,
 } from '@lucide/vue'
-import { states, bucket, percent } from './model.ts'
+import { states, bucket, percent, type Torrent } from './model.ts'
 import { columns, colWidths } from './columns.ts'
 import { minWidth } from './display.ts'
 import {
@@ -47,6 +46,8 @@ import {
   type Facet,
 } from './store.ts'
 import Brand from './Brand.vue'
+import SpeedSummary from './SpeedSummary.vue'
+import Overview from './Overview.vue'
 import StateLabel from './StateLabel.vue'
 import SearchBox from './SearchBox.vue'
 import TitleText from './TitleText.vue'
@@ -60,11 +61,24 @@ const sections: { key: Facet; limit: number; icon: typeof Globe }[] = [
   { key: 'categories', limit: 4, icon: Folder },
 ]
 const list = ref<InstanceType<typeof VirtualList>>()
+const workspace = ref<HTMLElement>()
 const table = ref<HTMLElement>()
 const tableWidth = ref(1300)
+const wideScreen = matchMedia('(min-width: 1280px)')
+const wide = ref(wideScreen.matches)
+function updateScreen() {
+  wide.value = wideScreen.matches
+}
+const overviewLabel = computed(() => (options.overviewCollapsed ? '展开概览侧栏' : '收起概览侧栏'))
 const observer = new ResizeObserver(([entry]) => (tableWidth.value = entry.contentRect.width))
-onMounted(() => observer.observe(table.value!))
-onUnmounted(() => observer.disconnect())
+onMounted(() => {
+  observer.observe(table.value!)
+  wideScreen.addEventListener('change', updateScreen)
+})
+onUnmounted(() => {
+  observer.disconnect()
+  wideScreen.removeEventListener('change', updateScreen)
+})
 const dragging = ref<{ key: string; start: number; width: number; next: number; pointer: number }>()
 const maxWidth = (key: string) =>
   key === 'name' ? Math.min(1200, Math.max(180, tableWidth.value - 194)) : 1200
@@ -97,11 +111,26 @@ function adjust(event: KeyboardEvent, key: string) {
   event.preventDefault()
 }
 const widthOf = (k: string) => (dragging.value?.key === k ? dragging.value.next : options.widths[k])
+// Only tighten defaults when the standard columns don't fit. User widths always win.
+const compactWidths: Record<string, number> = {
+  name: 176,
+  tracker: 94,
+  size: 76,
+  state: 82,
+  progress: 84,
+  dlspeed: 84,
+  upspeed: 84,
+  uploaded: 80,
+  ratio: 64,
+}
 const grid = computed(() => {
   let min = 50
+  const defaults = tableWidth.value < 1060 ? compactWidths : colWidths
   const widths = options.columns.map((k) => {
     const custom = widthOf(k)
-    const width = custom ? clamp(k, custom) : colWidths[k] || Math.max(111, columns[k].length * 14 + 30)
+    const width = custom
+      ? clamp(k, custom)
+      : defaults[k] || colWidths[k] || Math.max(111, columns[k].length * 14 + 30)
     min += width
     return k === 'name' && !custom ? `minmax(${width}px,1fr)` : width + 'px'
   })
@@ -114,9 +143,26 @@ const grid = computed(() => {
 function showMenu(hash: string) {
   open('actions', ui.selected.has(hash) ? [...ui.selected] : [hash])
 }
+async function inspectWithKeyboard(t: Torrent) {
+  await inspect(t)
+  await nextTick()
+  if (ui.detail === t.hash) {
+    workspace.value?.querySelector<HTMLElement>('.inspect-head button')?.focus({ preventScroll: true })
+  }
+}
+// Restore the active row before Vue removes its marker. Filters and search keep their own focus.
+watch(
+  () => ui.detail,
+  (hash) => {
+    if (hash || (document.activeElement !== document.body && !document.activeElement?.closest('.inspector')))
+      return
+    table.value?.querySelector<HTMLElement>('.row-active')?.focus({ preventScroll: true })
+  },
+  { flush: 'sync' },
+)
 </script>
 <template>
-  <div class="pc-frame" :class="{ inspecting: ui.detail, collapsed: !ui.sidebar }">
+  <div class="pc-frame">
     <aside v-if="ui.sidebar" class="leftbar">
       <button title="收起侧栏" @click="ui.sidebar = false"><Brand /></button>
       <div class="left-scroll">
@@ -150,8 +196,6 @@ function showMenu(hash: string) {
         </div>
       </div>
       <div class="pc-tools">
-        <button class="side-row" @click="open('global')"><ChartNoAxesColumn :size="16" />全局概览</button>
-        <button class="side-row" @click="open('tools')"><LayoutGrid :size="16" />工具</button>
         <button class="side-row" @click="open('settings')"><Settings :size="16" />设置</button>
       </div>
     </aside>
@@ -161,7 +205,17 @@ function showMenu(hash: string) {
           <PanelLeft :size="17" />
         </button>
         <h1>{{ filter.state === 'all' ? '全部任务' : states[filter.state] }}</h1>
-        <span class="count-total">{{ number(rows.length) }}</span> <span class="grow" />
+        <span class="count-total">{{ number(rows.length) }}</span>
+        <button
+          class="pc-speeds"
+          aria-label="全局概览"
+          aria-describedby="desktop-speeds"
+          title="全局概览"
+          @click="open('global')"
+        >
+          <SpeedSummary id="desktop-speeds" compact />
+        </button>
+        <span class="grow" />
         <div class="pc-search"><SearchBox /></div>
         <button class="iconbtn pc-icon" aria-label="筛选与排序" title="筛选与排序" @click="open('filters')">
           <SlidersHorizontal :size="17" />
@@ -172,6 +226,17 @@ function showMenu(hash: string) {
         <button class="primary add-top" aria-label="添加任务" @click="openAdd()">
           <Plus :size="17" /><span>添加任务</span>
         </button>
+        <button
+          v-if="wide"
+          class="iconbtn pc-icon"
+          :title="overviewLabel"
+          :aria-label="overviewLabel"
+          :aria-expanded="!options.overviewCollapsed"
+          :disabled="!!ui.detail"
+          @click="options.overviewCollapsed = !options.overviewCollapsed"
+        >
+          <PanelRight :size="17" />
+        </button>
       </header>
       <ActiveFilters />
       <div v-if="ui.selected.size" class="pc-select">
@@ -181,8 +246,8 @@ function showMenu(hash: string) {
         <button @click="allFiltered">{{ ui.selected.size === rows.length ? '取消全选' : '全选结果' }}</button>
         <span class="grow" /><BatchButtons />
       </div>
-      <div ref="table" id="table-box" :style="grid">
-        <div class="table-min">
+      <div ref="workspace" class="pc-workspace">
+        <div ref="table" id="table-box" class="table-min" :style="grid">
           <VirtualList ref="list" :height="options.dense ? 36 : 47" :header-height="40">
             <template #header>
               <div class="thead">
@@ -230,7 +295,7 @@ function showMenu(hash: string) {
                   { 'row-select': ui.selected.has(t.hash), 'row-active': ui.detail === t.hash },
                 ]"
                 tabindex="0"
-                @keydown.enter.self="inspect(t)"
+                @keydown.enter.self.prevent="inspectWithKeyboard(t)"
                 @keydown.space.self.prevent="toggleSelect(t.hash, $event.shiftKey)"
                 @click="
                   $event.ctrlKey || $event.metaKey || $event.shiftKey
@@ -270,8 +335,16 @@ function showMenu(hash: string) {
             </template>
           </VirtualList>
         </div>
+        <aside
+          v-if="wide && !options.overviewCollapsed"
+          class="pc-overview"
+          aria-label="全局概览"
+          :inert="!!ui.detail"
+        >
+          <Overview compact />
+        </aside>
+        <slot />
       </div>
     </main>
-    <slot />
   </div>
 </template>

@@ -1,8 +1,8 @@
 .desk {
-  --pc-nav: 216px;
-  --detail: 356px;
+  --pc-nav: 196px;
+  --detail: min(45vw, clamp(520px, 36vw, 580px));
   --row: 47px;
-  --hd: 76px;
+  --hd: 66px;
   --table-font: 13.2px;
 }
 .pc-frame {
@@ -22,7 +22,7 @@
 .leftbar .logo {
   padding: 0 22px;
   font-size: 22px;
-  letter-spacing: -0.8px;
+  letter-spacing: 0.5px;
   height: var(--hd);
   flex: none;
 }
@@ -39,7 +39,9 @@
   padding: 0 13px;
 }
 .pc-section + .pc-section {
-  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 10px;
 }
 .side-row,
 .side-heading {
@@ -106,7 +108,7 @@
   padding: 0 24px;
 }
 .pc-top h1 {
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 630;
   letter-spacing: -0.45px;
   white-space: nowrap;
@@ -117,11 +119,16 @@
   line-height: 24px;
   padding-top: 5px;
 }
-.pc-sidebar-toggle {
-  display: none;
+.pc-speeds {
+  width: 297px;
+  min-width: 237px;
+  height: 40px;
+  margin-left: 12px;
+  padding-inline: 6px;
+  border-radius: 8px;
 }
-.collapsed .pc-sidebar-toggle {
-  display: flex;
+.pc-speeds:not(:hover, :focus-visible) {
+  opacity: 0.9;
 }
 .pc-search {
   width: clamp(182px, 18vw, 305px);
@@ -139,6 +146,7 @@
 .pc-search .search-box input {
   font-size: 13px;
   line-height: 32px;
+  text-overflow: ellipsis;
 }
 .desk .pc-icon {
   width: 36px;
@@ -147,7 +155,7 @@
   border: 1px solid var(--edge);
   color: var(--body);
 }
-.desk .pc-icon.active {
+.desk .pc-icon[aria-expanded='true'] {
   background: var(--tone);
   color: var(--accent);
 }
@@ -185,16 +193,27 @@
   margin-left: 8px;
   color: var(--accent);
 }
-#table-box {
-  overflow: hidden;
+.pc-workspace {
+  position: relative;
+  /* WebKit can scroll an overflow:hidden ancestor to follow focus as the drawer slides in. */
+  overflow: clip;
   display: flex;
   flex: 1;
+  min-height: 0;
+}
+.pc-overview {
+  flex: 0 0 286px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
 }
 .table-min {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  width: 100%;
+  flex: 1;
 }
 .desk .list-spacer,
 .thead {
@@ -410,19 +429,31 @@
   box-shadow: inset 2px 0 var(--accent);
 }
 .inspector {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   width: var(--detail);
-  flex: none;
   border-left: 1px solid var(--edge);
   background: var(--paper);
+  box-shadow: -14px 0 34px #152b251c;
   z-index: 7;
+}
+.inspector.drawer-enter-active,
+.inspector.drawer-leave-active {
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.inspector.drawer-enter-from,
+.inspector.drawer-leave-to {
+  transform: translateX(100%);
+  opacity: 1;
 }
 .inspect-head {
   display: flex;
   flex: none;
   align-items: center;
-  height: var(--hd);
+  height: 56px;
   border-bottom: 1px solid var(--line);
   padding: 0 13px 0 23px;
   font-size: 16px;
@@ -438,6 +469,7 @@
 @media (hover: hover) {
   .side-row:hover:not(.side-here),
   .side-heading:hover,
+  .pc-speeds:hover,
   .desk .iconbtn:hover,
   .drow:hover,
   .pc-select button:hover,
@@ -459,12 +491,9 @@
 }
 @media (max-width: 1339px) {
   .desk {
-    --detail: 316px;
+    --pc-nav: 184px;
     --table-font: 12.8px;
-    --hd: 70px;
-  }
-  .inspecting .pc-search {
-    width: 185px;
+    --hd: 62px;
   }
   .pc-top {
     gap: 7px;
@@ -478,10 +507,6 @@
   }
 }
 @media (max-width: 1199px) {
-  .desk {
-    --pc-nav: 184px;
-    --row: 44px;
-  }
   .pc-section,
   .pc-tools {
     padding-inline: 9px;
@@ -495,38 +520,13 @@
   .pc-top h1 {
     font-size: 18px;
   }
-  .inspecting .add-top span {
-    display: none;
-  }
-  .inspecting .pc-top .add-top {
-    width: 36px;
-    padding: 0;
-  }
-  .inspecting .pc-select small {
-    display: none;
-  }
-  .inspecting .pc-select {
-    gap: 4px;
+  .pc-speeds {
+    margin-left: 0;
   }
 }
 @media (max-width: 1040px) {
-  .inspector {
-    position: absolute;
-    top: 0;
-    right: 0;
-    height: 100%;
-    box-shadow: -15px 0 48px #101a2615;
-  }
-  .inspecting .pc-main {
-    pointer-events: none;
-  }
-  .inspecting:after {
-    content: '';
-    position: absolute;
-    inset: 0 var(--detail) 0 0;
-    background: var(--bg-mask);
-    z-index: 3;
-    pointer-events: none;
+  .desk {
+    --pc-nav: 174px;
   }
   .pc-top {
     padding: 0 12px;
@@ -544,6 +544,9 @@
   }
   .pc-search {
     width: 166px;
+  }
+  .pc-top h1 {
+    font-size: 16px;
   }
   .pc-select .scope-btn {
     font-size: 11px;

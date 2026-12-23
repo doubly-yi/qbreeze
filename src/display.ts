@@ -30,6 +30,7 @@ export function readDisplay(input: unknown) {
     columns: valid ? ['name', ...new Set<string>(valid)] : [...defaultColumns],
     binary: raw.binary === true,
     dense: raw.dense === true,
+    overviewCollapsed: raw.overviewCollapsed === true,
     refresh: [0, 1000, 2000, 3000, 5000, 10000, 30000].includes(raw.refresh) ? Number(raw.refresh) : 0,
     sort: typeof raw.sort === 'string' && Object.hasOwn(columns, raw.sort) ? (raw.sort as string) : 'added_on',
     desc: raw.desc !== false,

@@ -42,6 +42,7 @@ test('shared UI preferences only accept display data, validate labels and never 
     refresh: 0,
     binary: true,
     dense: true,
+    overviewCollapsed: false,
   })
   assert.deepEqual(
     d.readDisplay({ widths: { tracker: 187, name: 510, foo: 999, ratio: Infinity, tags: 'oops', comment: -1 } })
@@ -50,6 +51,11 @@ test('shared UI preferences only accept display data, validate labels and never 
   )
   assert.deepEqual(d.readDisplay(null).columns, defaultColumns)
   assert.deepEqual(d.readDisplay({ columns: [] }).columns, ['name'])
+})
+test('desktop overview stays expanded for older preferences and only restores an explicit collapse', () => {
+  assert.equal(d.readDisplay(null).overviewCollapsed, false)
+  assert.equal(d.readDisplay({ overviewCollapsed: 'true' }).overviewCollapsed, false)
+  assert.equal(d.readDisplay({ overviewCollapsed: true }).overviewCollapsed, true)
 })
 test('title shortening avoids orphan punctuation and keeps the end of release names', () => {
   const measure = (s: string) => Array.from(s).length
