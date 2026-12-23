@@ -143,6 +143,22 @@ const grid = computed(() => {
 function showMenu(hash: string) {
   open('actions', ui.selected.has(hash) ? [...ui.selected] : [hash])
 }
+// Recheck on Tab so scrolling and column resizing don't leave hidden controls in the tab order.
+function updateHeaderStops() {
+  const area = workspace.value
+  const pinned = table.value?.querySelector('.dhead')
+  if (!area || !pinned) return
+  const drawer = ui.detail && area.querySelector('.inspector')
+  const left = pinned.getBoundingClientRect().right
+  // The drawer may still be sliding in. Its width already reflects the final position.
+  const right = area.getBoundingClientRect().right - (drawer ? drawer.getBoundingClientRect().width : 0)
+  for (const control of area.querySelectorAll<HTMLElement>('.thead .sort-column, .thead .resize-column')) {
+    const bounds = control.getBoundingClientRect()
+    const start = pinned.contains(control) ? bounds.left : Math.max(left, bounds.left)
+    control.tabIndex = drawer && start >= Math.min(right, bounds.right) ? -1 : 0
+  }
+}
+watch(() => !!ui.detail, updateHeaderStops, { flush: 'post' })
 async function inspectWithKeyboard(t: Torrent) {
   await inspect(t)
   await nextTick()
@@ -247,7 +263,13 @@ watch(
         <span class="grow" /><BatchButtons />
       </div>
       <div ref="workspace" class="pc-workspace">
-        <div ref="table" id="table-box" class="table-min" :style="grid">
+        <div
+          ref="table"
+          id="table-box"
+          class="table-min"
+          :style="grid"
+          @keydown.tab.capture="ui.detail && updateHeaderStops()"
+        >
           <VirtualList ref="list" :height="options.dense ? 36 : 47" :header-height="40">
             <template #header>
               <div class="thead">

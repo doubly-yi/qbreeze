@@ -49,6 +49,54 @@ function geometry(page: Page) {
 }
 
 for (const width of [1440, 840]) {
+  test(`桌面 ${width} Tab 跳过被抽屉和固定列遮挡的表头，保留可见列和任务行`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 })
+    const { rows } = await mock(page)
+    rows.splice(12)
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'qbreeze-v1:/',
+        JSON.stringify({
+          columns: ['name', 'size', 'tracker', 'state', 'progress', 'dlspeed', 'upspeed', 'uploaded', 'ratio'],
+          widths: { name: 184, size: 80, tracker: 640 },
+        }),
+      )
+    })
+    await page.goto('/')
+    const first = page.locator('.drow').first()
+    const header = page.locator('.thead')
+    const tracker = header.getByRole('button', { name: '站点', exact: true })
+    const scroller = page.locator('#table-box .scroller')
+    await scroller.evaluate((el) => (el.scrollLeft = 180))
+    await first.locator('.key-name').click()
+    await expect(page.locator('.inspector')).toBeInViewport({ ratio: 1 })
+    const before = await geometry(page)
+    expect(before.left).toBe(180)
+    await first.press('Shift+Tab')
+    await expect(tracker).toBeFocused()
+    await header.getByRole('button', { name: '全选筛选结果' }).focus()
+    for (const control of [
+      header.getByRole('button', { name: '任务名称', exact: true }),
+      header.getByRole('separator', { name: '调整任务名称列宽' }),
+      tracker,
+      first,
+    ]) {
+      await page.keyboard.press('Tab')
+      await expect(control).toBeFocused()
+    }
+    expect(await geometry(page)).toEqual(before)
+    await scroller.evaluate((el) => (el.scrollLeft = 0))
+    await page.keyboard.press('Shift+Tab')
+    await expect(
+      width === 840 ? header.getByRole('button', { name: '大小', exact: true }) : tracker,
+    ).toBeFocused()
+    expect((await geometry(page)).left).toBe(0)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.inspector')).toBeHidden()
+    await tracker.press('Tab')
+    await expect(header.getByRole('separator', { name: '调整站点列宽' })).toBeFocused()
+  })
+
   test(`桌面 ${width} 详情抽屉切换任务、按 Esc 和点关闭均保留列宽与滚动位置`, async ({ page }) => {
     await page.setViewportSize({ width, height: 760 })
     const { rows } = await mock(page)
