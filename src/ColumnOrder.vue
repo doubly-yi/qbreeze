@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, GripVertical } from '@lucide/vue'
 import { columns, defaultColumns } from './columns.ts'
-import { closePanel, options } from './store.ts'
+import { closePanel, mobile, options, protectChanges } from './store.ts'
 
 const draft = ref([...options.columns])
 const query = ref('')
@@ -10,6 +10,13 @@ const expanded = ref('')
 const announcement = ref('')
 const list = ref<HTMLElement>()
 let restoreWidths = false
+protectChanges(
+  () =>
+    mobile.value &&
+    ((restoreWidths && Object.keys(options.widths).length > 0) ||
+      draft.value.length !== options.columns.length ||
+      draft.value.some((key, i) => key !== options.columns[i])),
+)
 
 const visible = computed(() => {
   const text = query.value.trim().toLowerCase()

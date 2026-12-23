@@ -26,6 +26,9 @@ import {
   defaultSite,
   open,
   ui,
+  ask,
+  mobile,
+  protectChanges,
   closePanel,
   number,
   toggleValue,
@@ -40,6 +43,9 @@ const icons = { sites: Globe, labels: Tag, categories: Folder, paths: FolderOpen
 const query = ref(''),
   editing = ref(''),
   aliasDraft = ref('')
+const aliasChanged = () =>
+  mobile.value && !!editing.value && aliasDraft.value.trim() !== (options.aliases[editing.value] || '')
+if (panel === 'sites') protectChanges(aliasChanged)
 const matches = computed(() =>
   facets.value[k].filter(([x]) =>
     [x, facetLabel(k, x)].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()),
@@ -58,9 +64,7 @@ useSubpage(
 )
 useSubpage(
   () => (editing.value ? '编辑站点简称' : ''),
-  () => {
-    editing.value = ''
-  },
+  () => editAlias(''),
 )
 const filteredChoices = computed(() =>
   facets.value[selectedFacet.value]?.filter(([v]) =>
@@ -71,7 +75,8 @@ function apply() {
   Object.assign(filter, draft.value)
   closePanel(true)
 }
-function editAlias(host: string) {
+async function editAlias(host: string) {
+  if (aliasChanged() && !(await ask('放弃还没有保存的站点简称？', true))) return
   editing.value = host
   aliasDraft.value = options.aliases[host] || ''
 }
