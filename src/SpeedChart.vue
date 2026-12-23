@@ -10,12 +10,14 @@ const labels = { down: '下载', up: '上传' }
 const data = computed(() => speedPlot(props.hash, props.mini || props.rail ? 5 : 15))
 const directions = computed<Direction[]>(() => (props.direction ? [props.direction] : ['down', 'up']))
 const elapsed = computed(() => data.value.to - data.value.from)
-const peak = computed(() => {
-  let max = 0
-  for (const key of directions.value)
-    for (const line of data.value[key]) for (const [, value] of line) max = Math.max(max, value)
-  return max
-})
+const peaks = computed(() =>
+  directions.value.map((key) => {
+    let max: number | null = null
+    for (const line of data.value[key]) for (const [, value] of line) max = Math.max(max ?? 0, value)
+    return { key, max }
+  }),
+)
+const peak = computed(() => Math.max(...peaks.value.map(({ max }) => max ?? 0)))
 
 // Keep the measured time spacing, even when a manual refresh lands between polls.
 function path(trace: Trace) {
@@ -42,6 +44,7 @@ const lines = computed(() =>
 const note = computed(() => {
   if (speedsPaused.value) return '同步中断'
   if (!lines.value.some((line) => line.segments.length)) return '暂无速度数据'
+  if (!peak.value && peaks.value.some(({ max }) => max === null)) return '部分速度数据缺失'
   if (!peak.value) return props.direction ? '暂无' + labels[props.direction] : '暂无传输'
   if (!lines.value.some((line) => line.segments.some((p) => p.stroke))) return '等待下一次同步'
   return ''
@@ -53,8 +56,10 @@ function ago(ms: number) {
 }
 const description = computed(() => {
   const title = directions.value.map((key) => labels[key]).join('与') + '速度趋势'
-  if (note.value) return title + '，' + note.value
-  return title + '，' + ago(elapsed.value) + '至今，峰值 ' + rate(peak.value)
+  const summary = peaks.value.map(
+    ({ key, max }) => labels[key] + (max === null ? '速度未知' : '峰值 ' + rate(max)),
+  )
+  return [title, note.value || ago(elapsed.value) + '至今', ...summary].join('，')
 })
 </script>
 
@@ -110,8 +115,8 @@ const description = computed(() => {
       ><span>0</span>
     </span>
     <span v-if="!mini" class="chart-times" aria-hidden="true">
-      <span>{{ elapsed ? ago(elapsed) : '' }}</span>
-      <template v-if="!rail && !hash && elapsed >= 180000">
+      <span>{{ elapsed && !speedsPaused ? ago(elapsed) : '' }}</span>
+      <template v-if="!speedsPaused && !rail && !hash && elapsed >= 180000">
         <span>{{ ago((elapsed * 2) / 3) }}</span><span>{{ ago(elapsed / 3) }}</span>
       </template>
       <span>{{ speedsPaused ? '上次同步' : '现在' }}</span>

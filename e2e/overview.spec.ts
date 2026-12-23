@@ -44,10 +44,11 @@ test('概览只显示本次同步的速率，中断时保护限速草稿，恢�
   await input.fill('321')
   const refresh = panel.getByRole('button', { name: '刷新', exact: true })
   await refresh.click()
-  await expect(trend).toHaveAccessibleName(/峰值 4 MB\/s/)
+  await expect(trend).toHaveAccessibleName(/下载峰值 4 MB\/s.*上传峰值 1 MB\/s/)
   interrupted = true
   await refresh.click()
   await expect(trend).toHaveAccessibleName(/同步中断/)
+  await expect(panel.locator('.chart-times')).not.toContainText(/秒前|分钟前|现在/)
   await expect(panel.getByRole('button', { name: '应用限速' })).toBeDisabled()
   await expect(panel.getByLabel('备用限速')).toBeDisabled()
   await expect(panel).not.toContainText(tasks[3].name)
@@ -64,6 +65,87 @@ test('概览只显示本次同步的速率，中断时保护限速草稿，恢�
   const detail = page.getByRole('dialog', { name: '任务详情' })
   await expect(detail).toContainText(tasks[3].name)
   await expect(detail).toContainText('实时上传')
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+})
+
+test('未报告上传速度时不声称空闲，缺失的限速方向不误写为不限速', async ({ page }) => {
+  const { calls, rows } = await mock(page)
+  const seed = { ...rows[3], upspeed: undefined }
+  await page.route('**/api/v2/sync/maindata?**', (route) =>
+    route.fulfill({
+      json: {
+        rid: 1,
+        full_update: true,
+        torrents: { [seed.hash]: seed },
+        server_state: { refresh_interval: 30000, dl_rate_limit: 1024 },
+      },
+    }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: '全局概览', exact: true }).click()
+  const panel = page.locator('.overview.panel-main')
+  await expect(panel).toContainText(/未报告上传速度/)
+  await expect(panel).not.toContainText('暂无上传任务')
+  const upload = panel.getByLabel('全局上传限速')
+  await expect(upload).toHaveValue('')
+  await expect(upload).toBeDisabled()
+  const download = panel.getByLabel('全局下载限速')
+  await download.fill('0.0001')
+  const submit = panel.getByRole('button', { name: '应用限速' })
+  await expect(submit).toBeDisabled()
+  await download.fill('2')
+  await submit.click()
+  await expect(page.getByRole('status')).toHaveText('已提交全局限速')
+  expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([
+    ['transfer/setDownloadLimit', 'limit=2048'],
+  ])
+})
+
+test('两个方向的全局限速之间切换模式时，只提交先前确认的下载方向', async ({ page }) => {
+  const { calls, rows } = await mock(page)
+  rows.splice(1)
+  await page.route('**/api/v2/transfer/speedLimitsMode', (route) =>
+    route.fulfill({ body: calls.some((c) => c.path === 'transfer/setDownloadLimit') ? '1' : '0' }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: '全局概览', exact: true }).click()
+  const panel = page.locator('.overview.panel-main')
+  await panel.getByLabel('全局下载限速').fill('12')
+  await panel.getByLabel('全局上传限速').fill('4')
+  await panel.getByRole('button', { name: '应用限速' }).click()
+  await expect(page.getByText(/下载限速已更新，限速模式已变化/)).toBeVisible()
+  expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['transfer/setDownloadLimit'])
+  await expect(panel.getByLabel('全局上传限速')).toHaveValue('4')
+})
+
+test('取不到限速模式时保留只读显示，手动刷新确认模式后才可编辑', async ({ page }) => {
+  const { calls } = await mock(page)
+  await page.route('**/api/v2/sync/maindata?**', (route) =>
+    route.fulfill({
+      json: {
+        rid: 1,
+        full_update: true,
+        server_state: { refresh_interval: 30000, dl_rate_limit: 4096, up_rate_limit: 0 },
+      },
+    }),
+  )
+  let available = false
+  await page.route('**/api/v2/transfer/speedLimitsMode', (route) =>
+    route.fulfill({ body: available ? '1' : '' }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: '全局概览', exact: true }).click()
+  const panel = page.locator('.overview.panel-main')
+  const mode = panel.getByLabel('备用限速')
+  const dl = panel.getByLabel('全局下载限速')
+  await expect(panel).toContainText('当前模式未知')
+  await expect(dl).toHaveValue('4')
+  await expect(dl).toBeDisabled()
+  await expect(mode).toBeDisabled()
+  available = true
+  await panel.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(mode).toBeChecked()
+  await expect(dl).toBeEnabled()
   expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
 })
 

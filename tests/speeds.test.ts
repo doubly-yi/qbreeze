@@ -168,3 +168,24 @@ test('upload leaders include downloads serving peers, while active seeding count
     ['a', 'b', 'c', 'd', 'e', 'f'],
   )
 })
+
+test('unknown upload rates stay separate from measured idle seeds and partially reported rankings', () => {
+  const data = dataset()
+  const activity = () => uploadActivity([...data.torrents.values()])
+  assert.equal(activity().unknownUploads, 0)
+  assert.equal(activity().unknownSeeds, 0)
+  merge(data, {
+    rid: 2,
+    torrents: {
+      c: { state: 'uploading' },
+      d: { state: 'downloading', upspeed: -1 },
+      e: { state: 'forcedUP', upspeed: NaN },
+    },
+  })
+  assert.equal(activity().unknownUploads, 3)
+  assert.equal(activity().unknownSeeds, 2)
+  assert.deepEqual(
+    activity().leaders.map((t) => t.hash),
+    ['a'],
+  )
+})

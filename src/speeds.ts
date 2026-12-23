@@ -90,9 +90,16 @@ export function speedPlot(hash?: string, minutes: 5 | 15 = 15) {
 
 export function uploadActivity(rows: Torrent[]) {
   const leaders: Torrent[] = []
-  let activeSeeds = 0
+  let activeSeeds = 0,
+    unknownUploads = 0,
+    unknownSeeds = 0
   for (const t of rows) {
-    if (!(t.upspeed > 0) || !Number.isFinite(t.upspeed)) continue
+    if (!Number.isFinite(t.upspeed) || t.upspeed < 0) {
+      unknownUploads++
+      if (bucket(t.state) === 'seed') unknownSeeds++
+      continue
+    }
+    if (!t.upspeed) continue
     if (bucket(t.state) === 'seed') activeSeeds++
     let index = 0
     while (index < leaders.length && leaders[index].upspeed >= t.upspeed) index++
@@ -101,5 +108,5 @@ export function uploadActivity(rows: Torrent[]) {
       if (leaders.length > 3) leaders.pop()
     }
   }
-  return { leaders, activeSeeds }
+  return { leaders, activeSeeds, unknownUploads, unknownSeeds }
 }

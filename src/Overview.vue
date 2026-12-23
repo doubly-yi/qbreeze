@@ -5,6 +5,7 @@ import { db, all, counts, rows, bytes, rate, ui, number, open, run, refresh, pro
 import { api, ApiError, errorText } from './api.ts'
 import { fraction, date, duration, type Torrent } from './model.ts'
 import { speedsPaused, uploadActivity } from './speeds.ts'
+import { limitInput, limitEdits, saveGlobalLimits, speedMode } from './globalLimits.ts'
 import SpeedSummary from './SpeedSummary.vue'
 import SpeedChart from './SpeedChart.vue'
 import MetricValue from './MetricValue.vue'
@@ -34,17 +35,21 @@ const groups = computed(() =>
   ].filter((g) => g.key !== 'busy' || counts.value.busy),
 )
 const activity = computed(() => uploadActivity(all.value))
+const knownSeeds = computed(() => !speedsPaused.value && activity.value.unknownSeeds === 0)
 const activeShare = computed(() =>
-  counts.value.seed && !speedsPaused.value ? (activity.value.activeSeeds / counts.value.seed) * 100 : 0,
+  knownSeeds.value && counts.value.seed ? (activity.value.activeSeeds / counts.value.seed) * 100 : null,
 )
+const reportedMode = computed(() => speedMode(s.value.use_alt_speed_limits))
+const fallbackMode = ref<ReturnType<typeof speedMode>>(null)
+const currentMode = computed(() => reportedMode.value ?? fallbackMode.value)
 const limitText = computed(() => {
-  const { dl_rate_limit: dl, up_rate_limit: up, use_alt_speed_limits: alt } = s.value
-  if (!Number.isFinite(dl) || !Number.isFinite(up)) return '—'
+  const { dl_rate_limit: dl, up_rate_limit: up } = s.value
+  if (currentMode.value == null || limitInput(dl) === '' || limitInput(up) === '') return '—'
   const text =
     dl <= 0 && up <= 0
       ? '不限速'
       : [dl > 0 ? '↓ ' + rate(dl) : '', up > 0 ? '↑ ' + rate(up) : ''].filter(Boolean).join('  ')
-  return alt ? '备用 · ' + text : text
+  return currentMode.value === '1' ? '备用 · ' + text : text
 })
 const stats = computed(() => [
   ['连接状态', status.value],
@@ -90,9 +95,10 @@ function expand(e: Event) {
   networkOpen.value = (e.currentTarget as HTMLDetailsElement).open
   if (networkOpen.value) void readStatus()
 }
-function refreshDetails() {
-  void refresh(true)
+async function refreshDetails() {
   void readStatus()
+  await refresh(true)
+  if (currentMode.value === null && !speedsPaused.value) void readMissingMode()
 }
 const extra = computed(() => [
   ...(snapshot.value
@@ -113,44 +119,61 @@ const extra = computed(() => [
   ['写入过载', cacheStat(s.value.write_cache_overload)],
   ['刷新间隔', milliseconds(s.value.refresh_interval)],
 ])
-const lim = (x: number) => Math.max(0, x || 0) / 1024
-const limits = reactive({ dl: lim(s.value.dl_rate_limit), up: lim(s.value.up_rate_limit) })
+const inputs = () => ({ dl: limitInput(s.value.dl_rate_limit), up: limitInput(s.value.up_rate_limit) })
+const limits = reactive(inputs())
 const initial = ref({ ...limits })
-const mode = ref(!!s.value.use_alt_speed_limits)
-const dirty = computed(() => limits.dl !== initial.value.dl || limits.up !== initial.value.up)
-if (!p.compact) protectChanges(() => dirty.value)
-watch(s, (state) => {
-  if (p.compact || dirty.value || ui.saving) return
-  mode.value = !!state.use_alt_speed_limits
-  limits.dl = lim(state.dl_rate_limit)
-  limits.up = lim(state.up_rate_limit)
+const mode = ref(currentMode.value)
+const edits = computed(() => limitEdits(initial.value, limits))
+const dirty = computed(() => !edits.value || edits.value.length > 0)
+let readingMode = false
+async function readMissingMode() {
+  if (p.compact || readingMode || reportedMode.value !== null) return
+  readingMode = true
+  try {
+    const result = await api.get('transfer/speedLimitsMode')
+    if (reportedMode.value === null) fallbackMode.value = speedMode(result)
+  } catch {
+    // Leave the editor unavailable until a refresh can confirm the mode.
+    fallbackMode.value = null
+  } finally {
+    readingMode = false
+  }
+}
+function syncInputs() {
+  mode.value = currentMode.value
+  Object.assign(limits, inputs())
   initial.value = { ...limits }
-})
+}
+if (!p.compact) {
+  protectChanges(() => dirty.value)
+  watch(
+    reportedMode,
+    () => {
+      fallbackMode.value = null
+      void readMissingMode()
+    },
+    { immediate: true },
+  )
+  watch([s, currentMode], () => {
+    if (!dirty.value && !ui.saving) syncInputs()
+  })
+}
 async function apply() {
-  if (speedsPaused.value || !dirty.value) return
-  if (mode.value !== !!s.value.use_alt_speed_limits) {
+  if (speedsPaused.value || !edits.value?.length || currentMode.value === null) return
+  if (mode.value !== currentMode.value) {
     ui.error = '限速模式已变化，请重新打开概览'
     return
   }
-  const ok = await run(
-    async () => {
-      for (const k of ['dl', 'up'] as const) {
-        if (limits[k] === initial.value[k]) continue
-        const limit = Math.round(limits[k] * 1024)
-        await api.post(k === 'dl' ? 'transfer/setDownloadLimit' : 'transfer/setUploadLimit', { limit })
-        const actual = Number(await api.get(k === 'dl' ? 'transfer/downloadLimit' : 'transfer/uploadLimit'))
-        if (Math.max(actual, 0) !== limit) throw new Error('全局限速未生效，请重新查看当前模式和服务器限制')
-      }
-    },
+  await run(
+    () => saveGlobalLimits(api, mode.value, initial.value, { ...limits }),
     '已提交全局限速',
     false,
     false,
   )
-  if (ok) initial.value = { ...limits }
 }
 async function toggle() {
-  if (speedsPaused.value || dirty.value) return
-  const desired = mode.value ? '0' : '1'
+  if (speedsPaused.value || dirty.value || currentMode.value === null) return
+  const desired = currentMode.value === '1' ? '0' : '1'
   if (
     await run(
       async () => {
@@ -171,10 +194,8 @@ async function toggle() {
       false,
     )
   ) {
-    mode.value = !!s.value.use_alt_speed_limits
-    limits.dl = lim(s.value.dl_rate_limit)
-    limits.up = lim(s.value.up_rate_limit)
-    initial.value = { ...limits }
+    if (reportedMode.value === null) fallbackMode.value = desired
+    syncInputs()
   }
 }
 </script>
@@ -224,14 +245,19 @@ async function toggle() {
       <div class="heading">
         <h3>活跃做种</h3>
         <span
-          ><b class="upload">{{ speedsPaused ? '—' : number(activity.activeSeeds) }}</b> /
+          ><b class="upload">{{ knownSeeds ? number(activity.activeSeeds) : '—' }}</b> /
           {{ number(counts.seed) }}</span
         >
       </div>
-      <div class="bar" aria-hidden="true"><i :style="{ width: activeShare + '%' }" /></div>
+      <div v-if="activeShare !== null" class="bar" aria-hidden="true">
+        <i :style="{ width: activeShare + '%' }" />
+      </div>
       <div class="heading">
-        <span>正在上传的做种任务</span>
-        <span>{{ counts.seed && !speedsPaused ? Number(activeShare.toFixed(1)) + '%' : '—' }}</span>
+        <span v-if="!speedsPaused && activity.unknownSeeds"
+          >{{ number(activity.unknownSeeds) }} 个做种任务未报告上传速度</span
+        >
+        <span v-else>正在上传的做种任务</span>
+        <span>{{ activeShare !== null ? Number(activeShare.toFixed(1)) + '%' : '—' }}</span>
       </div>
     </div>
     <div v-else class="block">
@@ -240,8 +266,11 @@ async function toggle() {
         <span>按当前速度</span>
       </div>
       <p class="explain" v-if="speedsPaused">同步中断，暂时无法查看排行</p>
-      <p class="explain" v-else-if="!activity.leaders.length">暂无上传任务</p>
       <template v-else>
+        <p class="explain" v-if="activity.unknownUploads">
+          {{ number(activity.unknownUploads) }} 个任务未报告上传速度
+        </p>
+        <p class="explain" v-else-if="!activity.leaders.length">暂无上传任务</p>
         <component
           v-for="task in activity.leaders"
           :is="onInspect ? 'button' : 'div'"
@@ -292,11 +321,14 @@ async function toggle() {
         <span>{{ limitText }}</span>
       </div>
       <label class="switch-row"
-        >备用限速<input
+        ><span>备用限速<small v-if="currentMode === null">当前模式未知，请刷新</small></span
+        ><input
           type="checkbox"
           class="switch"
-          :disabled="ui.saving || dirty || speedsPaused"
-          :checked="s.use_alt_speed_limits"
+          aria-label="备用限速"
+          :disabled="ui.saving || dirty || speedsPaused || currentMode === null"
+          :indeterminate="currentMode === null"
+          :checked="currentMode === '1'"
           @click.prevent="toggle"
       /></label>
       <form class="stack limit-form" @submit.prevent="apply">
@@ -305,28 +337,38 @@ async function toggle() {
             >下载限速 KiB/s<input
               type="number"
               aria-label="全局下载限速"
-              :disabled="ui.saving"
+              :disabled="ui.saving || currentMode === null || initial.dl === ''"
+              :placeholder="initial.dl === '' ? '未知' : ''"
               class="control"
               min="0"
               step="any"
               required
-              v-model.number="limits.dl"
+              :value="limits.dl"
+              @input="limits.dl = ($event.target as HTMLInputElement).value"
           /></label>
           <label class="form-field"
             >上传限速 KiB/s<input
               type="number"
               aria-label="全局上传限速"
-              :disabled="ui.saving"
+              :disabled="ui.saving || currentMode === null || initial.up === ''"
+              :placeholder="initial.up === '' ? '未知' : ''"
               class="control"
               min="0"
               step="any"
               required
-              v-model.number="limits.up"
+              :value="limits.up"
+              @input="limits.up = ($event.target as HTMLInputElement).value"
           /></label>
         </div>
         <div class="flex">
-          <span class="explain grow">0 表示不限，作用于当前模式</span
-          ><button class="soft" :disabled="ui.saving || !dirty || speedsPaused">应用限速</button>
+          <span class="explain grow" :class="{ danger: edits === null }">{{
+            edits === null ? '请输入 0 或有效的正数，最小限速为 1 B/s' : '0 表示不限，作用于当前模式'
+          }}</span><button
+            class="soft"
+            :disabled="ui.saving || !edits?.length || speedsPaused || currentMode === null"
+          >
+            应用限速
+          </button>
         </div>
       </form>
       <div class="section-label">
