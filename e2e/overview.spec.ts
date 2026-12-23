@@ -72,7 +72,20 @@ test('概览只显示本次同步的速率，中断时保护限速草稿，恢�
   await expect(page.getByRole('region', { name: '全局概览' })).toBeVisible()
   await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(scroll)
   await leaders.first().click()
-  await detail.getByRole('button', { name: '返回上一级' }).click()
+  await detail.getByRole('button', { name: '文件', exact: true }).click()
+  const back = detail.getByRole('button', { name: '返回上一级' })
+  const more = detail.locator('.sheet-head').getByRole('button', { name: '更多操作' })
+  await expect(more).toBeVisible()
+  const mid = await detail.locator('.sheet-head button').evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const rect = button.getBoundingClientRect()
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+    }),
+  )
+  expect(mid).toHaveLength(2)
+  expect(Math.abs(mid[0].y - mid[1].y)).toBeLessThan(2)
+  expect(mid[1].x - mid[0].x).toBeGreaterThan(200)
+  await back.click()
   await expect(page.getByRole('region', { name: '全局概览' })).toBeVisible()
   await page.getByRole('button', { name: '传输', exact: true }).click()
   await page.locator('.task').first().click()

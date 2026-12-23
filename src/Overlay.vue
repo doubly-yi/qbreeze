@@ -66,7 +66,7 @@ onUnmounted(() => previous?.focus({ preventScroll: true }))
           <ChevronLeft :size="20" />返回
         </button>
         <h2 :key="title" class="ellipsis">{{ title }}</h2>
-        <span class="grow" />
+        <span v-if="!nested" class="grow" />
         <slot name="trailing" />
         <button
           v-if="!nested && !page"

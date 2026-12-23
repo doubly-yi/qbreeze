@@ -72,8 +72,8 @@ for (const width of [1440, 840]) {
     await expect(page.locator('.inspector')).toBeInViewport({ ratio: 1 })
     const before = await geometry(page)
     expect(before.left).toBe(180)
-    await first.press('Shift+Tab')
-    await expect(tracker).toBeFocused()
+    // Enter the first row by keyboard. After a pointer click WebKit starts tabbing
+    // from the clicked cell, so its preceding sibling is the row's checkbox.
     await header.getByRole('button', { name: '全选筛选结果' }).focus()
     for (const control of [
       header.getByRole('button', { name: '任务名称', exact: true }),
@@ -84,6 +84,10 @@ for (const width of [1440, 840]) {
       await page.keyboard.press('Tab')
       await expect(control).toBeFocused()
     }
+    await page.keyboard.press('Shift+Tab')
+    await expect(tracker).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(first).toBeFocused()
     expect(await geometry(page)).toEqual(before)
     await scroller.evaluate((el) => (el.scrollLeft = 0))
     await page.keyboard.press('Shift+Tab')
