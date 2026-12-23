@@ -37,15 +37,16 @@ export class FilePlan {
     const edits = new Map(this.edits)
     for (const [id, edit] of edits) {
       const file = next.get(id)
-      const original = edit.original
+      let original = edit.original
       if (file && renamed?.get(id) === file.name && matches(this.byId.get(id), original)) {
-        edits.set(id, { ...edit, original: { ...original, name: file.name } })
+        original = { ...original, name: file.name }
+        edits.set(id, { ...edit, original })
       }
       // A refresh acknowledges only changes already visible on the same file.
       // Retain unresolved edits even if the server temporarily drops a row.
       if (edit.priority === original.priority) {
         if (!matches(file, original) || file?.priority !== original.priority) edits.delete(id)
-      } else if (file?.priority === edit.priority && matches(file, edits.get(id)!.original)) {
+      } else if (file?.priority === edit.priority && matches(file, original)) {
         edits.delete(id)
       }
     }
@@ -140,6 +141,7 @@ export class FilePlan {
       } catch (e) {
         // The server may have accepted some or all IDs despite a lost reply.
         this.update(await read())
+        if (!this.pending) return
         throw e
       }
       this.update(await read())

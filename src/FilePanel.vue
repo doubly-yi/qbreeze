@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { ArrowUp, Ellipsis, Folder, ListChecks, Pencil, Search, X } from '@lucide/vue'
 import { api, errorText } from './api.ts'
 import { bytes, run, ui, ask } from './store.ts'
@@ -26,7 +26,7 @@ const dir = ref(''),
 const batch = ref(false),
   selected = ref(new Set<number>()),
   batchPriority = ref(1)
-const edit = ref<FileItem>(),
+const edit = shallowRef<{ item: FileItem; source: Map<number, RawFile> }>(),
   newName = ref(''),
   renameError = ref(''),
   saveFailed = ref(false)
@@ -193,13 +193,16 @@ async function savePriority() {
 }
 
 function startRename(item: FileItem) {
-  edit.value = item
+  // Keep the original file identities across polling refreshes.
+  const ids = new Set(item.ids)
+  const source = new Map(plan.value.files.filter((f) => ids.has(f.index)).map((f) => [f.index, f]))
+  edit.value = { item, source }
   newName.value = item.path.split('/').at(-1) || ''
 }
 
 async function rename() {
-  const item = edit.value
-  if (!item || locked.value) return
+  if (!edit.value || locked.value) return
+  const { item, source } = edit.value
   const hash = p.hash,
     oldPath = item.path
   let newPath: string
@@ -213,35 +216,46 @@ async function rename() {
     edit.value = undefined
     return
   }
-  if (plan.value.files.some((f) => f.name === newPath || f.name.startsWith(newPath + '/'))) {
-    renameError.value = '同一目录下已存在这个名称，请换一个。'
-    return
-  }
   renameError.value = ''
-  // qB accepts a rename before libtorrent reports filesystem errors.
-  const expected = new Map(
-    plan.value.files
-      .filter((f) => f.name === oldPath || f.name.startsWith(oldPath + '/'))
-      .map((f) => [f.index, newPath + f.name.slice(oldPath.length)]),
-  )
-  if (!expected.size || expected.size !== item.ids.length || !item.ids.every((id) => expected.has(id))) {
-    renameError.value = '原始路径已变化，请重新选择。'
-    return
+  const request = ++revision
+  function verifyTask() {
+    if (request !== revision || ui.session !== 'ready' || p.hash !== hash || ui.detail !== hash)
+      throw new Error('任务已切换')
   }
-  revision++
+  function reject(message: string): never {
+    renameError.value = message
+    throw new Error(message)
+  }
   if (
     await run(
       async () => {
+        verifyTask()
+        const latest = await read(hash)
+        verifyTask()
+        plan.value.update(latest)
+        if (latest.some((f) => f.name === newPath || f.name.startsWith(newPath + '/')))
+          reject('同一目录下已存在这个名称，请换一个。')
+        const expected = new Map<number, string>()
+        for (const f of latest) {
+          if (f.name !== oldPath && !f.name.startsWith(oldPath + '/')) continue
+          const before = source.get(f.index)
+          if (before?.name !== f.name || before.size !== f.size) reject('原始路径已变化，请重新选择。')
+          expected.set(f.index, newPath + f.name.slice(oldPath.length))
+        }
+        if (!expected.size || expected.size !== source.size || source.size !== item.ids.length)
+          reject('原始路径已变化，请重新选择。')
+        if (plan.value.conflict) reject('文件或优先级已变化，请取消改动后重新选择。')
         await api.post(item.folder ? 'torrents/renameFolder' : 'torrents/renameFile', {
           hash,
           oldPath,
           newPath,
         })
+        // qB accepts a rename before libtorrent reports filesystem errors.
         for (const delay of [100, 350, 700, 1300, 1800]) {
           await new Promise((resolve) => setTimeout(resolve, delay))
-          if (ui.session !== 'ready' || p.hash !== hash || ui.detail !== hash) throw new Error('任务已切换')
+          verifyTask()
           const list = await read(hash)
-          if (p.hash !== hash) throw new Error('任务已切换')
+          verifyTask()
           plan.value.update(list, expected)
           if (list.filter((f) => expected.get(f.index) === f.name).length === expected.size) return
         }
@@ -260,7 +274,7 @@ async function rename() {
   <div class="file-panel detail-list">
     <form v-if="edit" class="stack" @submit.prevent="rename">
       <label class="form-field">
-        {{ edit.folder ? '目录名称' : '文件名称' }}
+        {{ edit.item.folder ? '目录名称' : '文件名称' }}
         <LineField v-model="newName" :disabled="ui.saving" required />
       </label>
       <p v-if="renameError || plan.conflict" role="alert" class="alert">

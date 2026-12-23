@@ -15,9 +15,9 @@ const sample = (): RawFile[] => [
   { index: 0, name: 'B/03.mkv', priority: 7, size: 200, progress: 1 },
 ]
 async function openFiles(page: Page, files = sample(), desktop = false) {
-  await mock(page)
+  const { calls } = await mock(page)
   const writes: Record<string, string>[] = []
-  const server = { files, writes, reject: -1 }
+  const server = { files, writes, reject: -1, calls }
   await page.route('**/api/v2/torrents/files?**', (route) => route.fulfill({ json: server.files }))
   await page.route('**/api/v2/torrents/filePrio', (route) => {
     const values = Object.fromEntries(new URLSearchParams(route.request().postData()!))
@@ -154,6 +154,69 @@ test.describe('手机文件选择', () => {
     await button(page, '取消').click()
     await expect(priority(page, 'B')).toHaveText('普通')
     await expect(button(page, '应用')).toHaveCount(0)
+  })
+
+  test('重命名前核对文件身份和目标，不能更改同一路径下的其他文件', async ({ page }) => {
+    const server = await openFiles(page)
+    await browse(page, 'A')
+    await page
+      .locator('.file-entry')
+      .filter({ hasText: '01.mkv' })
+      .getByRole('button', { name: '重命名文件或目录' })
+      .click()
+    const field = page.getByLabel('文件名称')
+    await field.fill('new.mkv')
+    server.files[0].index = 18
+    await button(page, '保存').click()
+    await expect(page.getByRole('alert')).toContainText('已变化')
+    await expect(field).toHaveValue('new.mkv')
+    await button(page, '取消').click()
+    await page
+      .locator('.file-entry')
+      .filter({ hasText: '01.mkv' })
+      .getByRole('button', { name: '重命名文件或目录' })
+      .click()
+    await field.fill('new.mkv')
+    server.files.push({ ...server.files[0], index: 28, name: 'A/new.mkv' })
+    await button(page, '保存').click()
+    await expect(page.getByRole('alert')).toContainText('已存在')
+    expect(server.calls.filter((call) => call.path === 'torrents/renameFile')).toHaveLength(0)
+  })
+
+  test('重命名目录时核对编辑开始时的全部子路径和大小，轮询不能替换核对依据', async ({ page }) => {
+    const server = await openFiles(page)
+    await button(page, '重命名文件或目录').first().click()
+    await page.getByLabel('目录名称').fill('New')
+    server.files[0].size++
+    server.files[1].size--
+    const refresh = page.waitForResponse('**/api/v2/torrents/files?**')
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await (await refresh).finished()
+    await button(page, '保存').click()
+    await expect(page.getByRole('alert')).toContainText('已变化')
+    await button(page, '取消').click()
+    await button(page, '重命名文件或目录').first().click()
+    await page.getByLabel('目录名称').fill('New')
+    server.files[1].name = 'A/Sub/other.srt'
+    await button(page, '保存').click()
+    await expect(page.getByRole('alert')).toContainText('已变化')
+    expect(server.calls.filter((call) => call.path === 'torrents/renameFolder')).toHaveLength(0)
+  })
+
+  test('写入回复丢失但回读全部生效时提示成功，不重复提交', async ({ page }) => {
+    const server = await openFiles(page)
+    let writes = 0
+    await page.route('**/api/v2/torrents/filePrio', (route) => {
+      writes++
+      server.files[3].priority = 6
+      return route.abort('connectionclosed')
+    })
+    await priority(page, 'B').click()
+    await option(page, '高').click()
+    await button(page, '应用').click()
+    await expect(page.getByRole('status')).toContainText('已更新文件')
+    await expect(button(page, '应用')).toHaveCount(0)
+    expect(writes).toBe(1)
   })
 
   test('延迟到达的轮询响应不会覆盖已提交的状态', async ({ page }) => {

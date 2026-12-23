@@ -128,6 +128,37 @@ test('a new preflight between groups stops a conflicting second write', async ()
   assert.equal(plan.pending, 1)
 })
 
+test('a skipped file remembers its last requested priority across a local file or folder rename', () => {
+  for (const name of ['A/sub/new.srt', 'New/sub/01.srt']) {
+    const plan = new FilePlan()
+    plan.update(files)
+    plan.check([4], true)
+    plan.setPriority([4], 7)
+    plan.check([4], false)
+    const renamed = files.map((file) => (file.index === 4 ? { ...file, name } : file))
+    plan.update(renamed, new Map([[4, name]]))
+    plan.update(renamed)
+    assert.equal(plan.pending, 0)
+    plan.check([4], true)
+    assert.deepEqual(plan.groups(), [{ priority: 7, ids: [4] }])
+  }
+})
+
+test('a lost POST response with fully confirmed priorities succeeds without replay', async () => {
+  const plan = new FilePlan()
+  plan.update(files)
+  plan.setPriority([8, 7], 7)
+  let writes = 0
+  const read = async () =>
+    writes ? files.map((file) => ([8, 7].includes(file.index) ? { ...file, priority: 7 } : file)) : files
+  await plan.apply(read, async () => {
+    writes++
+    throw new Error('disconnected')
+  })
+  assert.equal(writes, 1)
+  assert.equal(plan.pending, 0)
+})
+
 test('a lost POST response reconciles confirmed rows without replaying a request', async () => {
   const plan = new FilePlan()
   plan.update(files)
