@@ -782,6 +782,7 @@ summary {
 }
 .touch {
   --pad: 19px;
+  background-color: var(--paper);
 }
 .touch #app {
   max-width: none;
@@ -839,6 +840,13 @@ html[data-fixed-scale] .sheet :is(input.control:not([type='file']), textarea.lin
 html[data-fixed-scale] .sheet textarea.line-field {
   max-height: 170px;
 }
+/* Keep the mask and sheet shadow off the status bar. In standalone mode iOS may
+   report a zero inset and sample the viewport edge for the system tint. */
+.touch .scrim {
+  position: absolute;
+  top: max(1px, var(--top));
+  overflow: clip;
+}
 .touch .scrim:not(.confirm-layer) {
   align-items: flex-end;
   padding: 0;
@@ -887,10 +895,8 @@ html[data-fixed-scale] .sheet textarea.line-field {
 }
 .touch[data-keyboard] {
   --bottom: 0px;
-  --top: 0px;
 }
-.touch[data-keyboard] #app,
-.touch[data-keyboard] .scrim {
+.touch[data-keyboard] #app {
   position: fixed;
   inset: var(--keyboard-top) 0 auto;
   height: var(--keyboard-height);
@@ -940,7 +946,6 @@ html[data-fixed-scale] .sheet textarea.line-field {
     column-gap: 9px;
   }
   .task-flow {
-    min-width: 82px;
     font-size: 12px;
   }
   .task-flow b {
@@ -984,9 +989,6 @@ html[data-fixed-scale] .sheet textarea.line-field {
   }
   .task-body {
     column-gap: 6px;
-  }
-  .task-flow {
-    min-width: 74px;
   }
   .task-flow b {
     gap: 2px;

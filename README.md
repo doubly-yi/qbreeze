@@ -100,7 +100,7 @@
    npm run build
    ```
 
-2. 将 `dist/qbreeze-0.3.3.zip` 解压到 qB 能读取的独立目录，保留顶层 `public/`。也可以直接复制 `dist/public/`。构建会生成对应的 `.sha256` 校验文件。
+2. 将 `dist/qbreeze-0.3.4.zip` 解压到 qB 能读取的独立目录，保留顶层 `public/`。也可以直接复制 `dist/public/`。构建会生成对应的 `.sha256` 校验文件。
 3. 记下当前的替代界面路径并保留旧目录。在 qB **选项 → WebUI** 中启用替代 WebUI，填入包含 `public/` 的父目录。比如文件为 `/ui/qbreeze/public/index.html`，则填写 `/ui/qbreeze`。Docker 部署需填容器内路径。
 4. 保存并刷新原有 qB 地址。使用反向代理子路径时，入口需以 `/` 结束，静态文件与 `api/v2/` 必须由同一路径转发到 qB。
 

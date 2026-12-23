@@ -220,3 +220,52 @@ test('长 Tracker 在窄屏多选时仍给短标签留出完整宽度', async ({
   expect(await tag.evaluate((el) => el.clientWidth >= el.scrollWidth)).toBe(true)
   expect(await meta.locator('b').evaluate((el) => el.clientWidth)).toBeGreaterThan(48)
 })
+
+test('MOVIEPILOT 标签在短站点旁可完整显示，下载、做种和窄屏多选都不截断', async ({ page }) => {
+  const { rows } = await mock(page)
+  for (const i of [0, 3, 5]) rows[i].tags = 'MOVIEPILOT'
+  await page.route('**/trackers.json', (r) =>
+    r.fulfill({ json: { 'aurora.example': '晨光', 'mori.example': '森林', 'northwind.example': '北风' } }),
+  )
+  await page.goto('/')
+  await expect(page.locator('.metadata b').first()).toHaveText('晨光')
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [393, 375, 320]) {
+    await page.setViewportSize({ width, height: 760 })
+    for (const action of ['选择', '取消']) {
+      await button(page, action).tap()
+      const tags = page.locator('.task .tag-text').filter({ hasText: 'MOVIEPILOT' })
+      await expect(tags).toHaveCount(3)
+      const clipped = await tags.evaluateAll((els) =>
+        els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => [el.clientWidth, el.scrollWidth]),
+      )
+      expect(clipped, width + 'px ' + action).toEqual([])
+    }
+  }
+})
+
+test('短状态腾出的宽度可用于长标签，长站点和长标签同时存在也不会遮住文件大小', async ({ page }) => {
+  const { rows } = await mock(page)
+  rows[5].tags = 'MOVIEPILOT-蓝光原盘自动归档'
+  rows[3].tracker = 'https://a-very-long-subdomain.tracker.example/announce'
+  rows[3].tags = 'MOVIEPILOT-蓝光原盘自动归档'
+  await page.route('**/trackers.json', (r) => r.fulfill({ json: { 'northwind.example': '北风' } }))
+  await page.goto('/')
+  const idle = page.locator('.task').nth(5)
+  await expect(idle.locator('.metadata b')).toHaveText('北风')
+  await expect(idle).toContainText('做种中')
+  const tag = idle.locator('.tag-text')
+  expect(await tag.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.setViewportSize({ width: 320, height: 680 })
+  await button(page, '选择').tap()
+  const row = page.locator('.task').nth(3)
+  await expect(row.locator('.sizetxt')).toHaveText('1.28 GB')
+  const size = (await row.locator('.sizetxt').boundingBox())!
+  const speed = (await row.getByText('2.6 MB/s', { exact: true }).boundingBox())!
+  expect(size.x + size.width).toBeLessThan(speed.x)
+  for (const el of [row.locator('.metadata b'), row.locator('.tag-text')]) {
+    const box = (await el.boundingBox())!
+    expect(box.width).toBeGreaterThan(26)
+    expect(box.x + box.width).toBeLessThan(size.x)
+  }
+})
