@@ -1,0 +1,170 @@
+import { beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { emptyData, merge } from '../src/model.ts'
+import { breakSpeeds, recordSpeeds, resetSpeeds, speedPlot, uploadActivity } from '../src/speeds.ts'
+
+function dataset() {
+  const data = emptyData()
+  merge(data, {
+    rid: 1,
+    server_state: { dl_info_speed: 200, up_info_speed: 100 },
+    torrents: {
+      a: { state: 'downloading', dlspeed: 90, upspeed: 10 },
+      b: { state: 'stalledUP', dlspeed: 0, upspeed: 0 },
+    },
+  })
+  return data
+}
+
+beforeEach(resetSpeeds)
+
+test('only measurements from synchronized snapshots appear and incremental patches keep unchanged rates', () => {
+  const data = dataset()
+  assert.deepEqual(speedPlot().down, [])
+  recordSpeeds(data, 1234)
+  assert.deepEqual(speedPlot().down, [[[1234, 200]]])
+  merge(data, { rid: 2, server_state: { up_info_speed: 12 }, torrents: { a: { dlspeed: 7 } } })
+  recordSpeeds(data, 3456)
+  assert.deepEqual(speedPlot().up, [
+    [
+      [1234, 100],
+      [3456, 12],
+    ],
+  ])
+  assert.deepEqual(speedPlot('a').down, [
+    [
+      [1234, 90],
+      [3456, 7],
+    ],
+  ])
+  assert.deepEqual(speedPlot('a').up, [
+    [
+      [1234, 10],
+      [3456, 10],
+    ],
+  ])
+  assert.deepEqual(speedPlot('b').up, [
+    [
+      [1234, 0],
+      [3456, 0],
+    ],
+  ])
+  assert.deepEqual(speedPlot('absent').down, [])
+})
+
+test('a short interruption or a long poll gap starts new lines without inserting zeros', () => {
+  const data = dataset()
+  recordSpeeds(data, 1000)
+  breakSpeeds()
+  recordSpeeds(data, 2000)
+  recordSpeeds(data, 32000)
+  recordSpeeds(data, 92000)
+  assert.deepEqual(speedPlot().down, [
+    [[1000, 200]],
+    [
+      [2000, 200],
+      [32000, 200],
+    ],
+    [[92000, 200]],
+  ])
+  assert.deepEqual(speedPlot('a').up, [
+    [[1000, 10]],
+    [
+      [2000, 10],
+      [32000, 10],
+    ],
+    [[92000, 10]],
+  ])
+})
+
+test('unknown rates interrupt only that direction and real zero remains visible', () => {
+  const data = dataset()
+  recordSpeeds(data, 1000)
+  merge(data, { rid: 2, server_state: { up_info_speed: -1 }, torrents: { b: { upspeed: NaN } } })
+  recordSpeeds(data, 3000)
+  merge(data, { rid: 3, server_state: { up_info_speed: 0 }, torrents: { b: { upspeed: 25 } } })
+  recordSpeeds(data, 5000)
+  assert.deepEqual(speedPlot().up, [[[1000, 100]], [[5000, 0]]])
+  assert.deepEqual(speedPlot('b').up, [[[1000, 0]], [[5000, 25]]])
+  assert.deepEqual(speedPlot('b').down, [
+    [
+      [1000, 0],
+      [3000, 0],
+      [5000, 0],
+    ],
+  ])
+})
+
+test('the full chart keeps fifteen minutes and the rail and torrent keep five by wall clock', () => {
+  const data = dataset()
+  for (let i = 0; i <= 940; i++) {
+    data.torrents.get('a')!.dlspeed = i
+    recordSpeeds(data, i * 1000)
+  }
+  assert.deepEqual(speedPlot().down[0][0], [40000, 200])
+  assert.deepEqual(speedPlot(undefined, 5).down[0][0], [640000, 200])
+  assert.deepEqual(speedPlot('a').down[0][0], [640000, 640])
+  assert.deepEqual(speedPlot('a').down[0].at(-1), [940000, 940])
+  recordSpeeds(data, 1840001)
+  assert.deepEqual(speedPlot().down, [[[1840001, 200]]])
+  assert.deepEqual(speedPlot('a').down, [[[1840001, 940]]])
+})
+
+test('forced refresh bursts are bounded even when server time advances very little', () => {
+  const data = dataset()
+  for (let i = 0; i < 3000; i++) recordSpeeds(data, i)
+  assert.ok(speedPlot().down[0].length <= 901)
+  assert.ok(speedPlot('a').up[0].length <= 301)
+  assert.deepEqual(speedPlot('b').up[0].at(-1), [2999, 0])
+})
+
+test('same-time refresh replaces its point and a backwards clock cannot leave future data', () => {
+  const data = dataset()
+  recordSpeeds(data, 5000)
+  data.server.dl_info_speed = 1
+  recordSpeeds(data, 5000)
+  assert.deepEqual(speedPlot().down, [[[5000, 1]]])
+  recordSpeeds(data, 42)
+  assert.deepEqual(speedPlot().down, [[[42, 1]]])
+  assert.deepEqual(speedPlot('a').up, [[[42, 10]]])
+})
+
+test('removed, re-added and signed-out torrents cannot show earlier activity', () => {
+  const data = dataset()
+  recordSpeeds(data, 1000)
+  merge(data, { rid: 2, torrents_removed: ['a'] })
+  recordSpeeds(data, 2000)
+  assert.deepEqual(speedPlot('a').up, [])
+  merge(data, { rid: 3, torrents: { a: { upspeed: 200 } } })
+  recordSpeeds(data, 3000)
+  assert.deepEqual(speedPlot('a').up, [[[3000, 200]]])
+  assert.deepEqual(speedPlot('a').down, [])
+  resetSpeeds()
+  assert.deepEqual(speedPlot('b').up, [])
+  assert.deepEqual(speedPlot().down, [])
+})
+
+test('upload leaders include downloads serving peers, while active seeding counts only seeds', () => {
+  const data = dataset()
+  merge(data, {
+    rid: 2,
+    torrents: {
+      c: { state: 'uploading', upspeed: 15 },
+      d: { state: 'forcedUP', upspeed: 20 },
+      e: { state: 'downloading', upspeed: 1 },
+      f: { state: 'uploading', upspeed: Infinity },
+    },
+  })
+  const rows = [...data.torrents.values()]
+  const { leaders, activeSeeds } = uploadActivity(rows)
+  assert.deepEqual(
+    leaders.map((t) => t.hash),
+    ['d', 'c', 'a'],
+  )
+  assert.equal(activeSeeds, 2)
+  assert.deepEqual(uploadActivity([rows[1]]).leaders, [])
+  assert.deepEqual(
+    rows.map((t) => t.hash),
+    ['a', 'b', 'c', 'd', 'e', 'f'],
+  )
+})
