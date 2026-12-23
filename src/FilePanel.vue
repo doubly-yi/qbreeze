@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import { ArrowUp, Ellipsis, Folder, ListChecks, Pencil, Search, X } from '@lucide/vue'
 import { api, errorText } from './api.ts'
 import { bytes, run, ui, ask } from './store.ts'
 import { entries, renamePath, type RawFile, type FileItem } from './fileTree.ts'
-import { createFileDraft, type FilePlan } from './filePlan.ts'
+import { createFileDraft, type FileDraft } from './filePlan.ts'
 import { priorityOptions } from './columns.ts'
 import { numericItems } from './choice.ts'
 import { percent, fraction } from './model.ts'
@@ -13,40 +13,45 @@ import { useSubpage } from './navigation.ts'
 import Choice from './Choice.vue'
 import LineField from './LineField.vue'
 
-const p = defineProps<{ hash: string; draft?: FilePlan }>()
+const p = defineProps<{ hash: string; draft?: FileDraft }>()
 const emit = defineEmits<{ dirty: [value: boolean] }>()
 const local = createFileDraft()
 const plan = computed(() => shallowReactive(p.draft ?? local))
 const priorities = numericItems(priorityOptions).filter(([value]) => value > 0)
-const dir = ref(''),
-  query = ref(''),
-  expanded = ref(''),
-  limit = ref(100),
-  more = ref(false)
-const batch = ref(false),
-  selected = ref(new Set<number>()),
-  batchPriority = ref(1)
-const edit = shallowRef<{ item: FileItem; source: Map<number, RawFile> }>(),
-  newName = ref(''),
+const expanded = ref(''),
+  more = ref(false),
   renameError = ref(''),
   saveFailed = ref(false)
+const batch = computed(() => plan.value.batch)
+const edit = computed(() => plan.value.edit)
+const editing = computed(() => {
+  if (edit.value) return edit.value.name !== edit.value.initial
+  return !!batch.value && (batch.value.selected.size > 0 || batch.value.priority !== 1)
+})
 const dirty = computed(() => plan.value.pending > 0)
 const locked = computed(() => ui.saving || plan.value.conflict)
 const total = computed(() => plan.value.summary())
 watch(
-  dirty,
+  () => dirty.value || editing.value,
   (value) => {
     emit('dirty', value)
     if (!value) saveFailed.value = false
   },
   { immediate: true, flush: 'sync' },
 )
-watch([edit, newName], () => (renameError.value = ''))
+watch(
+  () => edit.value?.name,
+  () => (renameError.value = ''),
+)
 useSubpage(
   () => (edit.value ? '重命名' : batch.value ? '批量设置优先级' : ''),
-  () => {
-    edit.value = undefined
-    finishBatch(false)
+  async () => {
+    const draft = plan.value
+    if (editing.value && !(await ask(edit.value ? '放弃本次重命名？' : '放弃本次批量优先级调整？', true)))
+      return
+    if (draft !== plan.value) return
+    draft.edit = undefined
+    draft.batch = undefined
   },
   0,
 )
@@ -64,13 +69,12 @@ onBeforeUnmount(() => revision++)
 watch([() => p.hash, () => p.draft], ([hash, draft], [before, previous]) => {
   revision++
   if (hash !== before && draft === previous) {
-    plan.value.reset()
-    plan.value.update([])
+    Object.assign(plan.value, createFileDraft())
   }
-  dir.value = query.value = expanded.value = ''
+  expanded.value = ''
+  more.value = false
   saveFailed.value = false
-  edit.value = undefined
-  finishBatch(false)
+  renameError.value = ''
   void reload()
 })
 watch(
@@ -79,42 +83,41 @@ watch(
     if (!saving && !plan.value.files.length) void reload()
   },
 )
-watch([dir, query], () => {
+watch([() => plan.value.dir, () => plan.value.query], () => {
   more.value = false
   expanded.value = ''
-  limit.value = 100
+  plan.value.limit = 100
 })
-watch(
-  () => plan.value.files,
-  (files, before) => {
-    if (!batch.value || !selected.value.size) return
-    const old = new Map(before.map((f) => [f.index, f]))
-    selected.value = new Set(
-      files
-        .filter((f) => {
-          const was = old.get(f.index)
-          return (
-            selected.value.has(f.index) &&
-            plan.value.priority(f.index) &&
-            was?.name === f.name &&
-            was.size === f.size &&
-            was.priority === f.priority
-          )
-        })
-        .map((f) => f.index),
-    )
-  },
-)
+watch([plan, () => plan.value.files], ([draft, files], [previous, before]) => {
+  const active = batch.value
+  if (draft !== previous || !active?.selected.size) return
+  const old = new Map(before.map((f) => [f.index, f]))
+  active.selected = new Set(
+    files
+      .filter((f) => {
+        const was = old.get(f.index)
+        return (
+          active.selected.has(f.index) &&
+          plan.value.priority(f.index) &&
+          was?.name === f.name &&
+          was.size === f.size &&
+          was.priority === f.priority
+        )
+      })
+      .map((f) => f.index),
+  )
+})
 
-const items = computed(() => entries(plan.value.files, dir.value, query.value))
+const items = computed(() => entries(plan.value.files, plan.value.dir, plan.value.query))
 function selection(ids: number[], wanted = plan.value.summary(ids).count) {
-  const target = batch.value ? ids.filter((id) => plan.value.priority(id)) : ids
-  const count = batch.value ? target.filter((id) => selected.value.has(id)).length : wanted
+  const selected = batch.value?.selected
+  const target = selected ? ids.filter((id) => plan.value.priority(id)) : ids
+  const count = selected ? target.filter((id) => selected.has(id)).length : wanted
   return { target, count, all: !!target.length && count === target.length }
 }
 const scope = computed(() => selection(items.value.flatMap((f) => f.ids)))
 const rows = computed(() =>
-  items.value.slice(0, limit.value).map((item) => {
+  items.value.slice(0, plan.value.limit).map((item) => {
     const status = plan.value.summary(item.ids)
     return {
       item,
@@ -129,30 +132,28 @@ const rows = computed(() =>
 function choose({ target, all }: ReturnType<typeof selection>) {
   if (locked.value) return
   if (!batch.value) return plan.value.check(target, !all)
-  const next = new Set(selected.value)
+  const next = new Set(batch.value.selected)
   for (const id of target) {
     if (all) next.delete(id)
     else next.add(id)
   }
-  selected.value = next
+  batch.value.selected = next
 }
 function browse(f: FileItem) {
-  if (f.folder) dir.value = f.path
+  if (f.folder) plan.value.dir = f.path
   else expanded.value = expanded.value === f.path ? '' : f.path
 }
 function up() {
-  dir.value = dir.value.split('/').slice(0, -1).join('/')
-  query.value = ''
+  plan.value.dir = plan.value.dir.split('/').slice(0, -1).join('/')
+  plan.value.query = ''
 }
 function startBatch() {
   more.value = false
-  batch.value = true
-  batchPriority.value = 1
+  plan.value.batch = shallowReactive({ selected: new Set<number>(), priority: 1 })
 }
 function finishBatch(commit: boolean) {
-  if (commit && !locked.value) plan.value.setPriority(selected.value, batchPriority.value)
-  selected.value.clear()
-  batch.value = false
+  if (commit && batch.value && !locked.value) plan.value.setPriority(batch.value.selected, batch.value.priority)
+  plan.value.batch = undefined
 }
 
 async function savePriority() {
@@ -196,8 +197,8 @@ function startRename(item: FileItem) {
   // Keep the original file identities across polling refreshes.
   const ids = new Set(item.ids)
   const source = new Map(plan.value.files.filter((f) => ids.has(f.index)).map((f) => [f.index, f]))
-  edit.value = { item, source }
-  newName.value = item.path.split('/').at(-1) || ''
+  const initial = item.path.split('/').at(-1) || ''
+  plan.value.edit = shallowReactive({ item, source, initial, name: initial })
 }
 
 async function rename() {
@@ -207,13 +208,13 @@ async function rename() {
     oldPath = item.path
   let newPath: string
   try {
-    newPath = renamePath(oldPath, newName.value)
+    newPath = renamePath(oldPath, edit.value.name)
   } catch (e) {
     renameError.value = errorText(e)
     return
   }
   if (newPath === oldPath) {
-    edit.value = undefined
+    plan.value.edit = undefined
     return
   }
   renameError.value = ''
@@ -267,7 +268,7 @@ async function rename() {
       false,
     )
   )
-    edit.value = undefined
+    plan.value.edit = undefined
 }
 </script>
 <template>
@@ -275,13 +276,13 @@ async function rename() {
     <form v-if="edit" class="stack" @submit.prevent="rename">
       <label class="form-field">
         {{ edit.item.folder ? '目录名称' : '文件名称' }}
-        <LineField v-model="newName" :disabled="ui.saving" required />
+        <LineField v-model="edit.name" :disabled="ui.saving" required />
       </label>
       <p v-if="renameError || plan.conflict" role="alert" class="alert">
         {{ renameError || '文件已变化，请取消后重新选择' }}
       </p>
       <div class="pair">
-        <button type="button" class="outline" :disabled="ui.saving" @click="edit = undefined">取消</button>
+        <button type="button" class="outline" :disabled="ui.saving" @click="plan.edit = undefined">取消</button>
         <button class="primary" :disabled="locked">保存</button>
       </div>
     </form>
@@ -290,7 +291,7 @@ async function rename() {
         <div class="search-box">
           <Search :size="15" />
           <input
-            v-model="query"
+            v-model="plan.query"
             placeholder="查找文件"
             aria-label="查找文件"
             type="search"
@@ -299,7 +300,7 @@ async function rename() {
             enterkeyhint="search"
             @keydown.enter="!$event.isComposing && ($event.target as HTMLInputElement).blur()"
           />
-          <button v-if="query" class="iconbtn" aria-label="清空文件搜索" @click="query = ''">
+          <button v-if="plan.query" class="iconbtn" aria-label="清空文件搜索" @click="plan.query = ''">
             <X :size="15" />
           </button>
         </div>
@@ -321,14 +322,14 @@ async function rename() {
         <ListChecks :size="17" />批量设置优先级
       </button>
       <p v-if="batch" class="explain file-hint">只调整已勾选文件的优先级，可跨目录选择。</p>
-      <div class="flex file-path" v-if="dir || query.trim()">
-        <button v-if="dir" class="text-link" @click="up"><ArrowUp :size="15" />上级</button>
-        <span class="grow ellipsis" :title="dir">{{ dir || '全部文件' }}</span>
-        <span>{{ query.trim() ? '匹配 ' : '' }}{{ scope.count }} / {{ scope.target.length }}</span>
+      <div class="flex file-path" v-if="plan.dir || plan.query.trim()">
+        <button v-if="plan.dir" class="text-link" @click="up"><ArrowUp :size="15" />上级</button>
+        <span class="grow ellipsis" :title="plan.dir">{{ plan.dir || '全部文件' }}</span>
+        <span>{{ plan.query.trim() ? '匹配 ' : '' }}{{ scope.count }} / {{ scope.target.length }}</span>
       </div>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <p v-if="!items.length" class="note">
-        {{ pending ? '正在读取…' : query ? '没有匹配文件' : '暂无文件信息' }}
+        {{ pending ? '正在读取…' : plan.query ? '没有匹配文件' : '暂无文件信息' }}
       </p>
       <div v-else>
         <div v-for="row in rows" :key="row.item.path" class="file-entry">
@@ -385,16 +386,20 @@ async function rename() {
             {{ fraction(row.item.file.availability ?? -1) }}
           </div>
         </div>
-        <button v-if="items.length > limit" class="text-link full" @click="limit += 100">显示更多</button>
+        <button v-if="items.length > plan.limit" class="text-link full" @click="plan.limit += 100">
+          显示更多
+        </button>
       </div>
       <footer v-if="plan.files.length || dirty" class="file-footer">
         <p v-if="plan.conflict" role="alert">文件或优先级已变化，请取消改动后重新选择。</p>
         <p v-else-if="saveFailed && dirty" role="alert">还有 {{ plan.pending }} 项未确认，请核对后重试。</p>
         <div class="flex" v-if="batch">
-          <span class="grow" aria-live="polite">调整 {{ selected.size }} 项</span>
-          <Choice class="file-level" aria-label="批量优先级" v-model="batchPriority" :items="priorities" />
+          <span class="grow" aria-live="polite">调整 {{ batch.selected.size }} 项</span>
+          <Choice class="file-level" aria-label="批量优先级" v-model="batch.priority" :items="priorities" />
           <button class="outline" :disabled="ui.saving" @click="finishBatch(false)">取消</button>
-          <button class="primary" :disabled="locked || !selected.size" @click="finishBatch(true)">完成</button>
+          <button class="primary" :disabled="locked || !batch.selected.size" @click="finishBatch(true)">
+            完成
+          </button>
         </div>
         <div class="flex" v-else>
           <span class="grow" aria-live="polite">已选 {{ total.count }} 项 · {{ bytes(total.size) }}</span>

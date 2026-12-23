@@ -1,4 +1,4 @@
-import type { RawFile } from './fileTree.ts'
+import type { FileItem, RawFile } from './fileTree.ts'
 
 interface Edit {
   original: RawFile
@@ -158,4 +158,13 @@ export class FilePlan {
   }
 }
 
-export const createFileDraft = () => new FilePlan()
+// The editor and its original file identities follow the same task as the plan.
+export class FileDraft extends FilePlan {
+  dir = ''
+  query = ''
+  limit = 100
+  batch?: { selected: Set<number>; priority: number }
+  edit?: { item: FileItem; source: Map<number, RawFile>; name: string; initial: string }
+}
+
+export const createFileDraft = () => new FileDraft()
