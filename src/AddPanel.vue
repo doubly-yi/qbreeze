@@ -190,7 +190,7 @@ async function add() {
   submitting.value = false
   if (success && !result.value && ui.panel === 'add') {
     closePanel(true)
-    toast(notice, id)
+    toast(notice, ui.panel ? '' : id)
   }
 }
 const filePriorities = numericItems(priorityOptions).filter(([k]) => k > 0)

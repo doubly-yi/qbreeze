@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowDownUp, ChartNoAxesColumn, Plus, Settings } from '@lucide/vue'
-import { ui, openAdd, phonePage, switchPage, showingPage } from './store.ts'
+import { ui, openAdd, phonePage, switchPage, showingPage, selectingTransfers } from './store.ts'
 import BatchButtons from './BatchButtons.vue'
 const destinations = [
   ['transfers', '传输', '传输', ArrowDownUp],
@@ -10,7 +10,7 @@ const destinations = [
 </script>
 <template>
   <footer class="mobile-foot" :inert="!!ui.confirm || !!ui.detail || (!!ui.panel && !showingPage)">
-    <div v-if="ui.selecting" class="multi-foot"><BatchButtons /></div>
+    <div v-if="selectingTransfers" class="multi-foot"><BatchButtons /></div>
     <div v-else role="navigation" aria-label="主导航">
       <button
         v-for="[id, title, label, icon] in destinations"
@@ -24,7 +24,7 @@ const destinations = [
       >
         <component :is="icon" :size="21" />{{ title }}
       </button>
-      <button class="main-plus" aria-label="添加任务" :disabled="ui.saving" @click="openAdd()">
+      <button class="main-plus" aria-label="添加任务" :disabled="!!ui.panel && ui.saving" @click="openAdd()">
         <span><Plus :size="24" /></span>
       </button>
     </div>

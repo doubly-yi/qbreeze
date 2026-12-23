@@ -129,10 +129,8 @@ test('取不到限速模式时保留只读显示，手动刷新确认模式后�
       },
     }),
   )
-  let available = false
-  await page.route('**/api/v2/transfer/speedLimitsMode', (route) =>
-    route.fulfill({ body: available ? '1' : '' }),
-  )
+  let readMode = ''
+  await page.route('**/api/v2/transfer/speedLimitsMode', (route) => route.fulfill({ body: readMode }))
   await page.goto('/')
   await page.getByRole('button', { name: '全局概览', exact: true }).click()
   const panel = page.locator('.overview.panel-main')
@@ -142,10 +140,13 @@ test('取不到限速模式时保留只读显示，手动刷新确认模式后�
   await expect(dl).toHaveValue('4')
   await expect(dl).toBeDisabled()
   await expect(mode).toBeDisabled()
-  available = true
+  readMode = '1'
   await panel.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(mode).toBeChecked()
   await expect(dl).toBeEnabled()
+  readMode = '0'
+  await panel.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(mode).not.toBeChecked()
   expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
 })
 

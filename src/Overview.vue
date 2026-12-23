@@ -98,7 +98,7 @@ function expand(e: Event) {
 async function refreshDetails() {
   void readStatus()
   await refresh(true)
-  if (currentMode.value === null && !speedsPaused.value) void readMissingMode()
+  if (!speedsPaused.value) void readMissingMode()
 }
 const extra = computed(() => [
   ...(snapshot.value

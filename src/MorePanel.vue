@@ -100,7 +100,7 @@ const refreshItems = [
     <Brand />
     <div class="section-label">版本</div>
     <div class="kv">
-      <span>qBreeze</span><strong>v{{ version }} · MIT</strong>
+      <span>微风</span><strong>v{{ version }} · MIT</strong>
     </div>
     <div class="kv">
       <span>qBittorrent</span><strong>{{ ui.version }}</strong>

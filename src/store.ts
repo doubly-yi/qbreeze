@@ -138,6 +138,8 @@ export const phonePage = computed<PhonePage>(() => {
   const root = frames[0]?.name
   return mobile.value && !ui.detail && (root === 'settings' || root === 'global') ? root : 'transfers'
 })
+// Desktop selections are kept across a resize, but they belong only to the transfer list.
+export const selectingTransfers = computed(() => phonePage.value === 'transfers' && ui.selecting)
 export const showingPage = computed(
   () => phonePage.value !== 'transfers' && !frames.some((f) => f.name === 'add'),
 )
@@ -250,7 +252,7 @@ async function changeDetail(hash: string, before?: () => void) {
   if (ui.saving || ui.confirm) return
   const current = ui.detail
   if (ui.fileDirty && current !== hash) {
-    if (!(await ask('放弃尚未应用的文件选择和优先级更改？', true))) return
+    if (!(await ask('放弃尚未保存的文件更改？', true))) return
     await nextTick()
     if (current !== ui.detail || ui.saving || ui.session !== 'ready') return
   }
@@ -358,7 +360,7 @@ async function leaveBranch(keep: number, proceed: () => void) {
   proceed()
 }
 export function switchPage(page: PhonePage) {
-  if (!mobile.value || ui.saving || ui.confirm || ui.detail || ui.selecting) return
+  if (!mobile.value || ui.saving || ui.confirm || ui.detail || selectingTransfers.value) return
   if (page === phonePage.value) {
     if (page === 'transfers') ui.scrollReset++
     else if (subpage.value || frames.length > 1) closePanel()
@@ -392,6 +394,8 @@ function leavePanel(complete: boolean) {
 export function closePanel(force: boolean | Event = false) {
   if (ui.saving) return
   if (force === true) {
+    // The add button is a temporary overlay on the current mobile page.
+    if (ui.panel === 'add' && phonePage.value !== 'transfers') return leavePanel(false)
     // A completed child action must not discard unrelated parent form edits.
     if (frames.slice(0, -1).some((f) => unsaved.get(f.id)?.())) return leavePanel(false)
     return leavePanel(true)
