@@ -5,6 +5,7 @@ import { api, lines } from './api.ts'
 import { hostOf, duration } from './model.ts'
 import { ask, run, site, ui } from './store.ts'
 import { usePoll } from './poll.ts'
+import { useSubpage } from './navigation.ts'
 const p = defineProps<{ hash: string; web: boolean }>()
 interface Endpoint {
   name: string
@@ -33,6 +34,7 @@ const adding = ref(false),
   tier = ref(0),
   reveal = ref('')
 const title = computed(() => (p.web ? 'Web 种子' : 'Tracker'))
+useSubpage(() => (editing.value ? '编辑 ' + title.value : adding.value ? '添加 ' + title.value : ''), cancel, 0)
 const status = (r: Endpoint) =>
   r.updating
     ? '正在汇报'

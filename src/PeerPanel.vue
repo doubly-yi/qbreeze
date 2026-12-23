@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
 import { computed, ref, shallowRef, triggerRef } from 'vue'
 import { Plus, Ban } from '@lucide/vue'
 import { api, lines } from './api.ts'
 import { percent } from './model.ts'
 import { ask, bytes, rate, run, ui, toast } from './store.ts'
 import { usePoll } from './poll.ts'
+import { useSubpage } from './navigation.ts'
 const p = defineProps<{ hash: string }>()
 const peers = shallowRef(new Map<string, Record<string, any>>())
 const adding = ref(false),
@@ -13,6 +15,13 @@ const adding = ref(false),
   order = ref('up_speed'),
   limit = ref(80)
 let rid = 0
+useSubpage(
+  () => (adding.value ? '添加用户' : ''),
+  () => {
+    adding.value = false
+  },
+  0,
+)
 const { pending, error, reload } = usePoll(async () => {
   const s = await api.get('sync/torrentPeers', { hash: p.hash, rid })
   if (s.full_update) peers.value.clear()
@@ -74,13 +83,18 @@ async function ban(id: string) {
       </div>
       <div class="flex">
         <input class="control" type="search" v-model="query" placeholder="查找用户" />
-        <select v-model="order" class="control" aria-label="用户排序" style="width: 112px">
-          <option value="up_speed">上传速度</option>
-          <option value="dl_speed">下载速度</option>
-          <option value="progress">进度</option>
-          <option value="uploaded">已上传</option>
-          <option value="downloaded">已下载</option>
-        </select>
+        <Choice
+          v-model="order"
+          aria-label="用户排序"
+          style="width: 112px"
+          :items="[
+            ['up_speed', '上传速度'],
+            ['dl_speed', '下载速度'],
+            ['progress', '进度'],
+            ['uploaded', '已上传'],
+            ['downloaded', '已下载'],
+          ]"
+        />
       </div>
       <p v-if="error" class="alert">{{ error }}</p>
       <p class="note" v-if="!list.length">{{ pending ? '正在读取…' : '暂无用户' }}</p>

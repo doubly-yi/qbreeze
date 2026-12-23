@@ -1,7 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ArrowDown, ArrowUp, Copy, Download, Ellipsis, Pause, Play, Tags, Trash2, X } from '@lucide/vue'
-import { mobile, ui, cell, site, rate, bytes, command, open, report, toast, chooseFacet } from './store.ts'
+import {
+  mobile,
+  ui,
+  prefs,
+  cell,
+  site,
+  rate,
+  bytes,
+  command,
+  open,
+  report,
+  toast,
+  chooseFacet,
+} from './store.ts'
 import { api, type QSettings } from './api.ts'
 import { bucket, percent, type Torrent } from './model.ts'
 import { pieces } from './fileTree.ts'
@@ -11,12 +24,18 @@ import { usePoll } from './poll.ts'
 import FilePanel from './FilePanel.vue'
 import SourcePanel from './SourcePanel.vue'
 import PeerPanel from './PeerPanel.vue'
+import PieceHashes from './PieceHashes.vue'
 import StateLabel from './StateLabel.vue'
 
+import { usePager } from './pager.ts'
+import { vRail } from './motion.ts'
+const tabs = ['概览', '文件', 'Tracker', '用户', '分片', 'Web 种子']
+const { tab, select, start, move, end, cancel, enter, leave } = usePager(
+  tabs,
+  () => mobile.value && !ui.saving && !ui.confirm && !ui.panel,
+)
 const p = defineProps<{ t: Torrent }>()
-const tab = ref('概览'),
-  body = ref<HTMLElement>(),
-  props = shallowRef<QSettings>({}),
+const props = shallowRef<QSettings>({}),
   expanded = ref(false)
 const pieceState = shallowRef<number[]>([]),
   availability = shallowRef<number[]>([]),
@@ -128,7 +147,6 @@ const { error, reload } = usePoll(async () => {
   }
 }, 9000)
 watch(tab, () => {
-  if (body.value) body.value.scrollTop = 0
   void reload()
 })
 async function copy(value: string) {
@@ -140,10 +158,6 @@ async function download() {
   } catch (e) {
     report(e)
   }
-}
-function tabClick(e: MouseEvent, v: string) {
-  tab.value = v
-  ;(e.currentTarget as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
 }
 function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
   chooseFacet(k, v)
@@ -171,132 +185,142 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
     </div>
     <div class="meter full" :class="bucket(t.state)"><i :style="{ width: percent(t.progress) }" /></div>
   </div>
-  <nav class="clean-tabs inspector-tabs">
-    <button
-      v-for="v of ['概览', '文件', 'Tracker', '用户', '分片', 'Web 种子']"
-      :key="v"
-      :aria-pressed="tab === v"
-      @click="tabClick($event, v)"
-    >
-      {{ v }}
+  <nav class="clean-tabs inspector-tabs" aria-label="详情分栏" v-rail="tab" ref="nav">
+    <button v-for="(v, i) of tabs" :key="v" :aria-pressed="tab === v" @click="select(i)">
+      {{ v }}<i v-if="tab === v" class="active-line" aria-hidden="true" />
     </button>
   </nav>
-  <div class="panel-main" ref="body">
-    <p class="alert" v-if="error">{{ error }}</p>
-    <template v-if="tab === '概览'">
-      <div class="landscape-info">
-        <StateLabel :state="t.state" />
-        <h3 class="wrap copy">{{ t.name }}</h3>
-        <span class="sub">{{ percent(t.progress) }} · {{ bytes(t.size) }}</span>
-      </div>
-      <div class="speed-grid">
-        <div>
-          <span class="flex"><ArrowDown class="accent" :size="15" />下载速度</span><b>{{ rate(t.dlspeed) }}</b>
-        </div>
-        <div>
-          <span class="flex"><ArrowUp :size="15" style="color: var(--up)" />上传速度</span
-          ><b>{{ rate(t.upspeed) }}</b>
-        </div>
-      </div>
-      <div class="kv" v-for="k in rootFields" :key="k">
-        <span>{{ columns[k] }}</span><strong>{{ cell(t, k) }}</strong>
-      </div>
-      <div class="section-label">归类与位置</div>
-      <div class="kv">
-        <span>分类</span
-        ><button class="wrap" @click="selectKind('categories', t.category)">
-          {{ t.category || '未分类' }}
-        </button>
-      </div>
-      <div class="kv">
-        <span>标签</span>
-        <div class="chips" v-if="t.labels.length">
-          <button class="chip" v-for="label in t.labels" :key="label" @click="selectKind('labels', label)">
-            {{ label }}
-          </button>
-        </div>
-        <strong v-else>—</strong>
-      </div>
-      <div class="kv">
-        <span>保存路径</span><strong>{{ t.save_path }}</strong>
-      </div>
-      <div class="pair detail-tools">
-        <button class="outline" :disabled="!t.magnet_uri" @click="copy(t.magnet_uri)">
-          <Copy :size="15" />复制磁力链接
-        </button>
-        <button class="outline" :disabled="t.has_metadata === false" @click="download">
-          <Download :size="15" />导出种子
-        </button>
-      </div>
-      <button class="menu-row accent" @click="expanded = !expanded" :aria-expanded="expanded">
-        完整信息<span class="grow" /><span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
-      </button>
-      <template v-if="expanded">
-        <template v-for="[name, fields] in sections" :key="name">
-          <div class="section-label">{{ name }}</div>
-          <div class="kv" v-for="k in fields" :key="k">
-            <span>{{ columns[k] }}</span><strong :class="{ mono: k.includes('hash') }">{{
-              cell(detail, k)
-            }}</strong>
-            <button v-if="k === 'hash'" class="mini" aria-label="复制哈希" @click="copy(t.hash)">
-              <Copy :size="14" />
+  <div
+    class="detail-pages"
+    @touchstart.passive="start"
+    @touchmove.passive="move"
+    @touchend.passive="end"
+    @touchcancel.passive="cancel"
+  >
+    <Transition :css="false" @enter="enter" @leave="leave">
+      <div class="panel-main" ref="body" :key="tab">
+        <p class="alert" v-if="error">{{ error }}</p>
+        <template v-if="tab === '概览'">
+          <div class="landscape-info">
+            <StateLabel :state="t.state" />
+            <h3 class="wrap copy">{{ t.name }}</h3>
+            <span class="sub">{{ percent(t.progress) }} · {{ bytes(t.size) }}</span>
+          </div>
+          <div class="speed-grid">
+            <div>
+              <span class="flex"><ArrowDown class="accent" :size="15" />下载速度</span
+              ><b>{{ rate(t.dlspeed) }}</b>
+            </div>
+            <div>
+              <span class="flex"><ArrowUp :size="15" style="color: var(--up)" />上传速度</span
+              ><b>{{ rate(t.upspeed) }}</b>
+            </div>
+          </div>
+          <div class="kv" v-for="k in rootFields" :key="k">
+            <span>{{ columns[k] }}</span><strong>{{ cell(t, k) }}</strong>
+          </div>
+          <div class="section-label">归类与位置</div>
+          <div class="kv">
+            <span>分类</span
+            ><button class="wrap" @click="selectKind('categories', t.category)">
+              {{ t.category || '未分类' }}
             </button>
           </div>
+          <div class="kv">
+            <span>标签</span>
+            <div class="chips" v-if="t.labels.length">
+              <button class="chip" v-for="label in t.labels" :key="label" @click="selectKind('labels', label)">
+                {{ label }}
+              </button>
+            </div>
+            <strong v-else>—</strong>
+          </div>
+          <div class="kv">
+            <span>保存路径</span><strong>{{ t.save_path }}</strong>
+          </div>
+          <div class="pair detail-tools">
+            <button class="outline" :disabled="!t.magnet_uri" @click="copy(t.magnet_uri)">
+              <Copy :size="15" />复制磁力链接
+            </button>
+            <button class="outline" :disabled="t.has_metadata === false" @click="download">
+              <Download :size="15" />导出种子
+            </button>
+          </div>
+          <button class="menu-row accent" @click="expanded = !expanded" :aria-expanded="expanded">
+            完整信息<span class="grow" /><span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
+          </button>
+          <template v-if="expanded">
+            <template v-for="[name, fields] in sections" :key="name">
+              <div class="section-label">{{ name }}</div>
+              <div class="kv" v-for="k in fields" :key="k">
+                <span>{{ columns[k] }}</span><strong :class="{ mono: k.includes('hash') }">{{
+                  cell(detail, k)
+                }}</strong>
+                <button v-if="k === 'hash'" class="mini" aria-label="复制哈希" @click="copy(t.hash)">
+                  <Copy :size="14" />
+                </button>
+              </div>
+            </template>
+            <details v-if="t.magnet_uri">
+              <summary>显示磁力链接</summary>
+              <p class="note wrap copy">{{ t.magnet_uri }}</p>
+            </details>
+            <button class="menu-row accent" v-if="prefs.ssl_enabled" @click="open('certificate', [t.hash])">
+              种子 SSL 证书
+            </button>
+          </template>
         </template>
-        <details v-if="t.magnet_uri">
-          <summary>显示磁力链接</summary>
-          <p class="note wrap copy">{{ t.magnet_uri }}</p>
-        </details>
-      </template>
-    </template>
-    <FilePanel v-else-if="tab === '文件'" :hash="t.hash" />
-    <SourcePanel
-      v-else-if="tab === 'Tracker' || tab === 'Web 种子'"
-      :key="tab"
-      :hash="t.hash"
-      :web="tab === 'Web 种子'"
-    />
-    <PeerPanel v-else-if="tab === '用户'" :hash="t.hash" />
-    <template v-else>
-      <div class="segment">
-        <button
-          v-for="(name, i) in ['下载进度', '可用性']"
-          :key="name"
-          :aria-pressed="byAvailability === !!i"
-          @click="byAvailability = !!i"
-        >
-          {{ name }}
-        </button>
-      </div>
-      <div v-if="tiles.length" class="piece-map">
-        <i
-          v-for="tile in tiles"
-          :key="tile.start"
-          :title="
-            tile.start + '–' + tile.end + ' · ' + percent(tile.done) + ' · ' + tile.availability.toFixed(2)
-          "
-          :style="{
-            background: byAvailability
-              ? 'var(--up)'
-              : tile.partial && !tile.done
-                ? 'var(--up)'
-                : 'var(--accent)',
-            opacity: byAvailability
-              ? 0.1 + 0.9 * Math.min(1, tile.availability / 5)
-              : 0.12 + 0.88 * (tile.done + tile.partial * 0.65),
-          }"
+        <FilePanel v-else-if="tab === '文件'" :hash="t.hash" />
+        <SourcePanel
+          v-else-if="tab === 'Tracker' || tab === 'Web 种子'"
+          :key="tab"
+          :hash="t.hash"
+          :web="tab === 'Web 种子'"
         />
+        <PeerPanel v-else-if="tab === '用户'" :hash="t.hash" />
+        <template v-else>
+          <div class="segment">
+            <button
+              v-for="(name, i) in ['下载进度', '可用性']"
+              :key="name"
+              :aria-pressed="byAvailability === !!i"
+              @click="byAvailability = !!i"
+            >
+              {{ name }}
+            </button>
+          </div>
+          <div v-if="tiles.length" class="piece-map">
+            <i
+              v-for="tile in tiles"
+              :key="tile.start"
+              :title="
+                tile.start + '–' + tile.end + ' · ' + percent(tile.done) + ' · ' + tile.availability.toFixed(2)
+              "
+              :style="{
+                background: byAvailability
+                  ? 'var(--up)'
+                  : tile.partial && !tile.done
+                    ? 'var(--up)'
+                    : 'var(--accent)',
+                opacity: byAvailability
+                  ? 0.1 + 0.9 * Math.min(1, tile.availability / 5)
+                  : 0.12 + 0.88 * (tile.done + tile.partial * 0.65),
+              }"
+            />
+          </div>
+          <p v-else class="note">暂无分片数据</p>
+          <p class="explain">
+            {{
+              byAvailability ? '颜色越深，副本越多。' : '深绿为已完成，蓝色为下载中，浅色为待下载。'
+            }}分片较多时按顺序合并显示。
+          </p>
+          <div class="kv" v-for="k in ['piece_size', 'pieces_have', 'pieces_num', 'availability']" :key="k">
+            <span>{{ columns[k] }}</span><strong>{{ cell(detail, k) }}</strong>
+          </div>
+          <PieceHashes :hash="t.hash" />
+        </template>
       </div>
-      <p v-else class="note">暂无分片数据</p>
-      <p class="explain">
-        {{
-          byAvailability ? '颜色越深，副本越多。' : '深绿为已完成，蓝色为下载中，浅色为待下载。'
-        }}分片较多时按顺序合并显示。
-      </p>
-      <div class="kv" v-for="k in ['piece_size', 'pieces_have', 'pieces_num', 'availability']" :key="k">
-        <span>{{ columns[k] }}</span><strong>{{ cell(t, k) }}</strong>
-      </div>
-    </template>
+    </Transition>
   </div>
   <div class="panel-actions detail-buttons">
     <button class="primary" :disabled="ui.saving" @click="command(stopped ? 'start' : 'stop', [t.hash])">
@@ -314,6 +338,23 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
   </div>
 </template>
 <style>
+.detail-pages {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: pan-y pinch-zoom;
+}
+.detail-pages > .panel-main {
+  position: absolute;
+  inset: 0;
+  background: var(--paper);
+}
+.detail-pages > .panel-main[inert] {
+  pointer-events: none;
+  z-index: -1;
+}
 .detail-top {
   padding: 18px var(--pad) 10px;
   flex: none;
@@ -431,9 +472,6 @@ nav.inspector-tabs button {
 }
 .detail-list .search-box input {
   font-size: 14px;
-}
-.touch .detail-list .search-box input {
-  font-size: 16px;
 }
 .landscape-info {
   display: none;

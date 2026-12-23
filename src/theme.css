@@ -354,6 +354,21 @@ button:disabled {
 .sheet-head button {
   color: var(--body);
 }
+.sheet-head.nested {
+  display: grid;
+  grid-template-columns: 65px minmax(0, 1fr) 65px;
+  gap: 0;
+  padding-inline: 12px;
+  text-align: center;
+}
+.sheet-head .back-link {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  color: var(--accent);
+  font-size: 14px;
+  min-height: 42px;
+}
 .panel-main {
   padding: 18px var(--pad) 23px;
   overflow: auto;
@@ -553,9 +568,6 @@ textarea.control {
   resize: vertical;
   min-height: 76px;
 }
-select.control {
-  cursor: pointer;
-}
 input[type='checkbox'],
 input[type='radio'] {
   width: 17px;
@@ -660,6 +672,7 @@ input.switch:checked:after {
   font-weight: 570;
 }
 .clean-tabs {
+  position: relative;
   display: flex;
   gap: 16px;
   align-items: center;
@@ -670,6 +683,7 @@ input.switch:checked:after {
   flex: none;
 }
 .clean-tabs button {
+  position: relative;
   flex: none;
   min-height: 43px;
   padding: 0 4px;
@@ -679,8 +693,75 @@ input.switch:checked:after {
 }
 .clean-tabs button[aria-pressed='true'] {
   color: var(--accent);
-  border-color: var(--accent);
   font-weight: 600;
+}
+.clean-tabs .active-line {
+  bottom: -2px;
+}
+.segment button,
+.status-options button,
+.clean-tabs button {
+  transition:
+    color 0.16s,
+    background-color 0.17s,
+    box-shadow 0.17s;
+}
+.sheet-head h2,
+.mobile-head,
+.multi-foot,
+.group-sum,
+.notice {
+  animation: fadeUp 0.18s ease-out;
+}
+@keyframes fadeUp {
+  from {
+    opacity: 0.35;
+    translate: 0 4px;
+  }
+}
+.popup-leave-active {
+  animation: none;
+  transition: opacity 0.155s ease;
+  pointer-events: none;
+}
+.popup-leave-active > .sheet,
+.popup-leave-active > .confirm-box {
+  animation: none;
+  transition: transform 0.155s ease-in;
+}
+.popup-leave-to {
+  opacity: 0;
+}
+.popup-leave-to > .sheet,
+.popup-leave-to > .confirm-box {
+  transform: translateY(10px) scale(0.99);
+}
+.touch .popup-leave-to > .sheet {
+  transform: translateY(45px);
+}
+.drawer-enter-active,
+.drawer-leave-active {
+  transition:
+    transform 0.2s ease-out,
+    opacity 0.18s;
+}
+.drawer-enter-from,
+.drawer-leave-to {
+  transform: translateX(30px);
+  opacity: 0;
+}
+.touch .scrim:not(.popup-leave-active) > .sheet {
+  animation: sheetUp 0.275s cubic-bezier(0.2, 0.78, 0.21, 1) both;
+}
+@keyframes sheetUp {
+  from {
+    opacity: 0.48;
+    transform: translateY(min(15%, 80px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 summary {
   cursor: pointer;
@@ -721,8 +802,54 @@ summary {
 .touch #app {
   max-width: none;
 }
-.touch .control {
-  font-size: 16px;
+.touch .control,
+.touch .search-box input {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.touch .control:not(textarea) {
+  min-height: 44px;
+  padding: 9px 10px;
+}
+.touch .pref-row.choice,
+.touch .pref-row.large {
+  grid-template-columns: minmax(0, 1fr);
+}
+.touch .pref-row input[type='number'] {
+  min-width: 0;
+  appearance: textfield;
+}
+.touch .pref-row input[type='number']::-webkit-inner-spin-button {
+  appearance: none;
+}
+.touch .pref-row > span {
+  overflow-wrap: anywhere;
+}
+.touch .file-priority {
+  flex-wrap: wrap;
+}
+.touch .file-priority .choice-button {
+  flex: 1 1 132px;
+}
+.touch .form-field {
+  min-width: 0;
+}
+@media (max-width: 359px) {
+  .touch .task-limits .pair,
+  .touch .pref-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Preserve the 16px focus size on iOS without enlarging the surrounding form. */
+@supports (-webkit-touch-callout: none) {
+  .touch .sheet .control:not(.choice-button),
+  .touch .search-box input {
+    font-size: 16px;
+    zoom: 0.875;
+  }
+  .touch .sheet .control:not(textarea, .choice-button) {
+    min-height: 51px;
+  }
 }
 .touch .scrim:not(.confirm-layer) {
   align-items: flex-end;

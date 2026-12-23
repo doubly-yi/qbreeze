@@ -37,3 +37,14 @@ export function readDisplay(input: unknown) {
     widths,
   }
 }
+
+// Configuration keys are DNS names. Only a whole label can be stripped.
+export function configuredName(host: string, names: Aliases) {
+  let candidate = host.toLowerCase().replace(/\.$/, '')
+  if (!/^[a-z0-9.-]+$/.test(candidate) || /^[.\d]+$/.test(candidate)) return ''
+  while (candidate.includes('.')) {
+    if (Object.hasOwn(names, candidate)) return names[candidate]
+    candidate = candidate.slice(candidate.indexOf('.') + 1)
+  }
+  return ''
+}

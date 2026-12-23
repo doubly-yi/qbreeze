@@ -1,45 +1,23 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
 import { ref, computed, onMounted } from 'vue'
-import {
-  ChartNoAxesColumn,
-  Settings,
-  Search,
-  Rss,
-  FilePlus2,
-  Tags,
-  Folder,
-  NotebookText,
-  Info,
-  Palette,
-  LogOut,
-  ChevronRight,
-  Globe,
-  HardDrive,
-  Columns3,
-} from '@lucide/vue'
-import { open, ui, options, logout, ask, report, mobile, run, filter, type Panel } from './store.ts'
+import { Search, Rss, FilePlus2, Tags, NotebookText, ChevronRight, Globe, Columns3 } from '@lucide/vue'
+import { open, ui, options, themeLabels, ask, report, mobile, run, filter, type Panel } from './store.ts'
 import { readDisplay, displayKey } from './display.ts'
 import { api } from './api.ts'
 import Brand from './Brand.vue'
 import { version } from '../package.json'
-const entries: [Panel, string, typeof Settings][] = [
-  ['global', '全局概览', ChartNoAxesColumn],
-  ['appearance', '界面与显示', Palette],
-  ['settings', 'qB 偏好设置', Settings],
-  ['sites', '站点与简称', Globe],
-  ['categories', '按分类筛选', Folder],
-  ['paths', '按路径筛选', HardDrive],
-  ['manage', '管理分类与标签', Tags],
+type Entry = [Panel, string, typeof Search]
+const tools: Entry[] = [
   ['search', '种子搜索', Search],
   ['rss', 'RSS 订阅', Rss],
   ['creator', '制作种子', FilePlus2],
+  ['manage', '管理分类与标签', Tags],
   ['logs', '运行日志', NotebookText],
-  ['about', '关于 qBreeze', Info],
 ]
-const sections: Record<string, string> = { sites: '整理', search: '工具' }
-const modes = { auto: '跟随系统', light: '浅色', dark: '深色' }
 const libs = ref<Record<string, string>>({})
 const isSecure = window.isSecureContext
+const panel = ui.panel
 const standalone = computed(
   () =>
     matchMedia('(display-mode: standalone)').matches ||
@@ -54,9 +32,6 @@ onMounted(async () => {
     }
   }
 })
-async function leave() {
-  if (await ask('退出当前浏览器中的 qB 登录？')) await logout()
-}
 async function syncDisplay(save: boolean) {
   const msg = save
     ? '用本设备的主题、列和列宽、排序、刷新间隔、单位和站点简称覆盖 qB 中的显示偏好备份？其他登录此 qB 的设备可以读取备份。'
@@ -80,12 +55,21 @@ async function syncDisplay(save: boolean) {
     false,
   )
 }
+const refreshItems = [
+  [0, '跟随 qB'],
+  ...[1, 2, 3, 5, 10, 30].map((v) => [v * 1000, v + ' 秒'] as const),
+] as const
 </script>
 <template>
-  <div class="panel-main" v-if="ui.panel === 'appearance'">
+  <div class="panel-main" v-if="panel === 'appearance'">
     <div class="section-label">外观</div>
     <div class="segment">
-      <button v-for="(v, k) in modes" :key="k" :aria-pressed="options.theme === k" @click="options.theme = k">
+      <button
+        v-for="(v, k) in themeLabels"
+        :key="k"
+        :aria-pressed="options.theme === k"
+        @click="options.theme = k"
+      >
         {{ v }}
       </button>
     </div>
@@ -97,15 +81,12 @@ async function syncDisplay(save: boolean) {
     /></label>
     <label class="form-field" style="margin-top: 10px"
       >列表刷新频率
-      <select v-model.number="options.refresh" class="control">
-        <option :value="0">跟随 qB</option>
-        <option :value="v * 1000" v-for="v in [1, 2, 3, 5, 10, 30]" :key="v">{{ v }} 秒</option>
-      </select>
+      <Choice v-model="options.refresh" :items="refreshItems" />
     </label>
     <button class="menu-row" @click="open('columns')">
       <Columns3 :size="17" />桌面显示列<span class="grow" /><ChevronRight :size="15" />
     </button>
-    <button class="menu-row" @click="open('sites')">
+    <button class="menu-row" @click="open('sites', [], 'aliases')">
       <Globe :size="17" />站点简称<span class="grow" /><ChevronRight :size="15" />
     </button>
     <div class="section-label">跨设备使用</div>
@@ -115,7 +96,7 @@ async function syncDisplay(save: boolean) {
       <button class="outline" :disabled="ui.saving" @click="syncDisplay(false)">恢复显示偏好</button>
     </div>
   </div>
-  <div v-else-if="ui.panel === 'about'" class="panel-main">
+  <div v-else-if="panel === 'about'" class="panel-main">
     <Brand />
     <div class="section-label">版本</div>
     <div class="kv">
@@ -139,7 +120,7 @@ async function syncDisplay(save: boolean) {
     <p class="explain">
       {{
         mobile
-          ? '长按任务进入批量选择，左滑显示启动或停止。轻点左上角标志查看全局状态。'
+          ? '长按任务进入批量选择，左滑显示启动或停止。在详情中左右滑动切换分栏。点底部「概览」查看全局状态。'
           : '按 / 搜索，Shift 连选，右键打开任务操作。Delete 进入删除确认，Esc 返回。可直接拖入种子文件。拖动列标题右边缘调整宽度，双击边缘复原。'
       }}
     </p>
@@ -153,15 +134,15 @@ async function syncDisplay(save: boolean) {
     >
   </div>
   <div class="panel-main flush" v-else>
-    <template v-for="[key, title, icon] of entries" :key="key">
-      <div class="section-label" v-if="sections[key]">{{ sections[key] }}</div>
-      <button class="menu-row" :aria-label="title" @click="open(key)">
-        <component :is="icon" :size="18" />{{ title }}<span class="grow" />
-        <small v-if="key === 'appearance'">{{ modes[options.theme as keyof typeof modes] }}</small>
-        <small v-if="key === 'settings'">{{ ui.version }}</small>
-        <ChevronRight :size="15" />
-      </button>
-    </template>
-    <button class="menu-row" @click="leave"><LogOut :size="17" />退出登录</button>
+    <button
+      v-for="[key, title, icon] of tools"
+      :key="key"
+      class="menu-row"
+      :aria-label="title"
+      @click="open(key)"
+    >
+      <component :is="icon" :size="18" />{{ title }}<span class="grow" />
+      <ChevronRight :size="15" />
+    </button>
   </div>
 </template>

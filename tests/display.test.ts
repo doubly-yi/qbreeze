@@ -1,8 +1,23 @@
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import * as d from '../src/display.ts'
 import { defaultColumns } from '../src/columns.ts'
 import { emptyData, merge, shortName, matchesState } from '../src/model.ts'
+test('installed tracker names are plain public host labels with precise domain boundaries', () => {
+  const file = readFileSync('public/trackers.json', 'utf8')
+  const names = JSON.parse(file)
+  assert.deepEqual(d.readDisplay({ aliases: names }).aliases, names)
+  for (const [host, name] of Object.entries(names)) {
+    assert.match(host, /^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/)
+    assert.doesNotMatch(String(name), /[?/:#@=]|[a-f0-9]{24,}/i)
+  }
+  assert.equal(d.configuredName('Tracker.M-Team.cc.', names), '馒头')
+  assert.equal(d.configuredName('fakem-team.cc', names), '')
+  assert.equal(d.configuredName('m-team.cc.invalid', names), '')
+  assert.equal(d.configuredName('127.0.0.1', { '0.1': 'test' }), '')
+  assert.equal(d.configuredName('x.pt.example', { 'pt.example': 'A', 'x.pt.example': 'B' }), 'B')
+})
 test('shared UI preferences only accept display data, validate labels and never copy credentials or task paths', () => {
   const bad = {
     theme: 'unexpected',

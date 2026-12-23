@@ -3,7 +3,7 @@ import { mock } from './fixture'
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 async function more(page: Page, name: string) {
   await page.goto('/')
-  await btn(page, '更多').click()
+  await btn(page, '工具').click()
   await btn(page, name).click()
 }
 test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })

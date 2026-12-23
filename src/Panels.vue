@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ui, closePanel, type Panel } from './store.ts'
+import { computed, ref } from 'vue'
+import { frames, pageDepth, subpage } from './navigation.ts'
+import { usePageMotion } from './motion.ts'
+import Inspector from './Inspector.vue'
+import { ui, closePanel, detail, mobile, type Panel } from './store.ts'
 import Overlay from './Overlay.vue'
 import Filters from './Filters.vue'
 import DeletePanel from './DeletePanel.vue'
@@ -13,6 +17,7 @@ import Creator from './Creator.vue'
 import Manage from './Manage.vue'
 import SearchPanel from './SearchPanel.vue'
 import RssPanel from './RssPanel.vue'
+import TorrentCertificate from './TorrentCertificate.vue'
 const titles: Record<Panel, string> = {
   add: '添加任务',
   filters: '筛选与排序',
@@ -20,7 +25,7 @@ const titles: Record<Panel, string> = {
   labels: '标签',
   categories: '分类',
   paths: '保存路径',
-  more: '偏好与更多',
+  tools: '工具',
   columns: '自选显示列',
   global: '全局概览',
   actions: '任务操作',
@@ -30,7 +35,7 @@ const titles: Record<Panel, string> = {
   limits: '速度与分享限制',
   location: '修改路径',
   rename: '重命名',
-  settings: 'qB 偏好设置',
+  settings: '设置',
   manage: '分类与标签',
   search: '搜索插件',
   rss: 'RSS 订阅',
@@ -39,33 +44,77 @@ const titles: Record<Panel, string> = {
   about: '关于 qBreeze',
   trackers: '批量 Tracker',
   appearance: '界面与显示',
+  certificate: '种子 SSL 证书',
 }
 const tall = ['settings', 'logs', 'rss', 'search', 'columns', 'filters', 'sites', 'labels', 'creator']
 const wide = ['settings', 'logs', 'rss', 'search']
+
+const root = ref<HTMLElement>()
+const hasDetail = computed(() => mobile.value && !!detail.value)
+const depth = computed(() => pageDepth.value + Number(hasDetail.value))
+const title = computed(() => {
+  if (subpage.value) return subpage.value.title()
+  if (ui.panel === 'sites' && ui.command === 'aliases') return '站点简称'
+  if (ui.panel === 'rename' && ui.command === 'comment') return '编辑注释'
+  return ui.panel ? titles[ui.panel] : '任务详情'
+})
+usePageMotion(root, depth)
 </script>
 <template>
   <Overlay
-    v-if="ui.panel"
-    :title="ui.panel === 'rename' && ui.command === 'comment' ? '编辑注释' : titles[ui.panel]"
-    :wide="wide.includes(ui.panel)"
-    :tall="tall.includes(ui.panel)"
+    :title="title"
+    :nested="depth > 1"
+    :wide="frames.some((f) => wide.includes(f.name))"
+    :tall="hasDetail || frames.some((f) => tall.includes(f.name))"
     @close="closePanel"
   >
-    <Filters v-if="['filters', 'sites', 'labels', 'categories', 'paths', 'columns'].includes(ui.panel)" />
-    <DeletePanel v-else-if="ui.panel === 'delete'" />
-    <AddPanel v-else-if="ui.panel === 'add'" />
-    <Overview v-else-if="ui.panel === 'global'" />
-    <MorePanel v-else-if="['more', 'about', 'appearance'].includes(ui.panel)" />
-    <Logs v-else-if="ui.panel === 'logs'" />
-    <SettingsPanel v-else-if="ui.panel === 'settings'" />
-    <Creator v-else-if="ui.panel === 'creator'" />
-    <Manage v-else-if="ui.panel === 'manage'" />
-    <SearchPanel v-else-if="ui.panel === 'search'" />
-    <RssPanel v-else-if="ui.panel === 'rss'" />
-    <TaskActions
-      v-else-if="
-        ['actions', 'organize', 'taskOptions', 'limits', 'location', 'rename', 'trackers'].includes(ui.panel)
-      "
-    />
+    <div class="panel-root" ref="root">
+      <div v-if="detail && mobile" class="panel-view" :hidden="!!ui.panel" :inert="!!ui.panel">
+        <Inspector :key="detail.hash" :t="detail" />
+      </div>
+      <div
+        v-for="frame of frames"
+        :key="frame.id"
+        class="panel-view"
+        :hidden="frame.name !== ui.panel"
+        :inert="frame.name !== ui.panel"
+      >
+        <Filters v-if="['filters', 'sites', 'labels', 'categories', 'paths', 'columns'].includes(frame.name)" />
+        <DeletePanel v-else-if="frame.name === 'delete'" />
+        <AddPanel v-else-if="frame.name === 'add'" />
+        <Overview v-else-if="frame.name === 'global'" />
+        <MorePanel v-else-if="['tools', 'about', 'appearance'].includes(frame.name)" />
+        <Logs v-else-if="frame.name === 'logs'" />
+        <SettingsPanel v-else-if="frame.name === 'settings'" />
+        <Creator v-else-if="frame.name === 'creator'" />
+        <Manage v-else-if="frame.name === 'manage'" />
+        <SearchPanel v-else-if="frame.name === 'search'" />
+        <RssPanel v-else-if="frame.name === 'rss'" />
+        <TorrentCertificate v-else-if="frame.name === 'certificate'" />
+        <TaskActions
+          v-else-if="
+            ['actions', 'organize', 'taskOptions', 'limits', 'location', 'rename', 'trackers'].includes(
+              frame.name,
+            )
+          "
+        />
+      </div>
+    </div>
   </Overlay>
 </template>
+<style>
+.panel-root,
+.panel-view {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: auto;
+}
+.panel-root {
+  overflow: hidden;
+}
+.panel-view[hidden] {
+  display: none;
+}
+</style>

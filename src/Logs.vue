@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
+import { numericItems } from './choice.ts'
+import { vShift } from './motion.ts'
 import { ref, computed, shallowRef, watch } from 'vue'
 import { api } from './api.ts'
 import { date } from './model.ts'
@@ -53,20 +56,17 @@ watch(peer, () => {
     </div>
     <div class="flex full">
       <input class="control" type="search" placeholder="过滤日志" v-model="query" />
-      <select
-        class="control"
+      <Choice
         style="max-width: 120px"
         aria-label="日志级别"
         v-if="!peer"
-        v-model.number="level"
-      >
-        <option :value="0">所有级别</option>
-        <option v-for="(v, k) in types" :key="k" :value="k">{{ v }}</option>
-      </select>
+        v-model="level"
+        :items="[[0, '所有级别'], ...numericItems(types)]"
+      />
     </div>
     <label class="flex full explain"><input type="checkbox" v-model="privateView" />隐藏链接与长标识符</label>
   </div>
-  <div class="panel-main flush">
+  <div class="panel-main flush" v-shift="Number(peer)">
     <p v-if="error" class="alert">{{ error }}</p>
     <p class="note" v-if="!filtered.length">{{ pending ? '正在读取…' : '暂无日志' }}</p>
     <div v-for="r in filtered.slice(0, limit)" :key="r.id" class="log-row">

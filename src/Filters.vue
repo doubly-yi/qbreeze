@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
+import ColumnOrder from './ColumnOrder.vue'
 import { ref, computed } from 'vue'
+import { useSubpage } from './navigation.ts'
 import {
   Check,
   ChevronRight,
@@ -11,10 +14,8 @@ import {
   ArrowDown,
   ArrowUp,
   Pencil,
-  ChevronUp,
-  ChevronDown,
 } from '@lucide/vue'
-import { columns, defaultColumns } from './columns.ts'
+import { columns } from './columns.ts'
 import { cleanFilter, states } from './model.ts'
 import {
   filter,
@@ -22,6 +23,7 @@ import {
   facets,
   facetsNames,
   facetLabel,
+  defaultSite,
   open,
   ui,
   closePanel,
@@ -31,6 +33,8 @@ import {
   type Facet,
 } from './store.ts'
 const k = ui.panel as Facet
+const panel = ui.panel
+const aliases = panel === 'sites' && ui.command === 'aliases'
 const facetKeys = Object.keys(facetsNames) as Facet[]
 const icons = { sites: Globe, labels: Tag, categories: Folder, paths: FolderOpen }
 const query = ref(''),
@@ -41,24 +45,23 @@ const matches = computed(() =>
     [x, facetLabel(k, x)].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()),
   ),
 )
-const columnDraft = ref([...options.columns])
-const restoreWidths = ref(false)
-const columnList = computed(() =>
-  [...columnDraft.value, ...Object.keys(columns).filter((c) => !columnDraft.value.includes(c))].filter(
-    (c) => columns[c].includes(query.value.trim()) || c.includes(query.value.toLowerCase()),
-  ),
-)
-function reorder(key: string, delta: number) {
-  const i = columnDraft.value.indexOf(key),
-    j = i + delta
-  if (i > 0 && j > 0 && j < columnDraft.value.length) {
-    columnDraft.value.splice(i, 1)
-    columnDraft.value.splice(j, 0, key)
-  }
-}
 const draft = ref(JSON.parse(JSON.stringify(filter)) as typeof filter)
 const step = ref<Facet | 'excludeTags' | ''>('')
 const selectedFacet = computed(() => (step.value === 'excludeTags' ? 'labels' : (step.value as Facet)))
+function backToFilters() {
+  step.value = ''
+  query.value = ''
+}
+useSubpage(
+  () => (step.value ? (step.value === 'excludeTags' ? '排除标签' : facetsNames[selectedFacet.value]) : ''),
+  backToFilters,
+)
+useSubpage(
+  () => (editing.value ? '编辑站点简称' : ''),
+  () => {
+    editing.value = ''
+  },
+)
 const filteredChoices = computed(() =>
   facets.value[selectedFacet.value]?.filter(([v]) =>
     [v, facetLabel(selectedFacet.value, v)].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()),
@@ -66,7 +69,11 @@ const filteredChoices = computed(() =>
 )
 function apply() {
   Object.assign(filter, draft.value)
-  closePanel()
+  closePanel(true)
+}
+function editAlias(host: string) {
+  editing.value = host
+  aliasDraft.value = options.aliases[host] || ''
 }
 function setAlias(host: string) {
   if (aliasDraft.value.trim()) options.aliases[host] = aliasDraft.value.trim()
@@ -81,70 +88,10 @@ function choose(v: string) {
 }
 </script>
 <template>
-  <template v-if="ui.panel === 'columns'">
-    <div class="toolbar"><input class="control" v-model="query" type="search" placeholder="查找列" /></div>
-    <div class="panel-main flush">
-      <div v-for="c in columnList" :key="c" class="menu-row">
-        <label class="flex grow"
-          ><input type="checkbox" v-model="columnDraft" :value="c" :disabled="c === 'name'" />{{
-            columns[c]
-          }}</label
-        >
-        <template v-if="columnDraft.includes(c) && c !== 'name'">
-          <button
-            aria-label="上移"
-            class="mini"
-            :disabled="columnDraft.indexOf(c) <= 1"
-            @click="reorder(c, -1)"
-          >
-            <ChevronUp :size="16" />
-          </button>
-          <button aria-label="下移" class="mini" :disabled="columnDraft.at(-1) === c" @click="reorder(c, 1)">
-            <ChevronDown :size="16" />
-          </button>
-        </template>
-      </div>
-    </div>
-    <div class="panel-actions">
-      <button
-        class="outline"
-        @click="
-          () => {
-            columnDraft = [...defaultColumns]
-            restoreWidths = true
-          }
-        "
-      >
-        恢复默认
-      </button>
-      <button
-        class="primary"
-        @click="
-          () => {
-            options.columns = columnDraft
-            if (restoreWidths) options.widths = {}
-            closePanel()
-          }
-        "
-      >
-        完成
-      </button>
-    </div>
-  </template>
-  <template v-else-if="ui.panel === 'filters'">
+  <ColumnOrder v-if="panel === 'columns'" />
+  <template v-else-if="panel === 'filters'">
     <template v-if="step">
       <div class="toolbar">
-        <button
-          class="text-link"
-          @click="
-            () => {
-              step = ''
-              query = ''
-            }
-          "
-        >
-          返回
-        </button>
         <input
           class="control"
           type="search"
@@ -155,33 +102,36 @@ function choose(v: string) {
       </div>
       <div class="panel-main flush">
         <label v-for="[v, count] in filteredChoices" :key="v" class="menu-row">
-          <input type="checkbox" :value="v" v-model="draft[step]" /><span class="grow">{{
-            facetLabel(selectedFacet, v)
-          }}</span>
+          <input type="checkbox" :value="v" v-model="draft[step]" /><span class="grow"
+            >{{ facetLabel(selectedFacet, v) }}
+            <small v-if="step === 'sites' && v && facetLabel('sites', v) !== v">{{ v }}</small>
+          </span>
           <small>{{ number(count) }}</small>
         </label>
       </div>
       <div class="panel-actions">
-        <button
-          class="primary"
-          @click="
-            () => {
-              step = ''
-              query = ''
-            }
-          "
-        >
-          选好了
-        </button>
+        <button class="primary" @click="backToFilters">选好了</button>
       </div>
     </template>
     <template v-else>
       <div class="panel-main">
+        <div class="section-label">组合条件</div>
+        <button v-for="f in facetKeys" :key="f" class="menu-row" @click="step = f">
+          <component :is="icons[f]" :size="17" />{{ facetsNames[f] }}<span class="grow" />
+          <small class="ellipsis">{{
+            draft[f].map((v) => facetLabel(f, v)).join('、') || '全部'
+          }}</small><ChevronRight :size="16" />
+        </button>
+        <button class="menu-row" @click="step = 'excludeTags'">
+          排除标签<span class="grow" /><small class="ellipsis">{{ draft.excludeTags.join('、') || '无' }}</small
+          ><ChevronRight :size="16" />
+        </button>
+        <label class="switch-row" v-if="draft.labels.length > 1"
+          >同时包含所选标签<input class="switch" type="checkbox" v-model="draft.requireAll"
+        /></label>
         <div class="section-label">排序</div>
         <div class="flex">
-          <select class="control" v-model="draft.sort" aria-label="排序字段">
-            <option v-for="(label, key) in columns" :key="key" :value="key">{{ label }}</option>
-          </select>
+          <Choice v-model="draft.sort" aria-label="排序字段" :items="Object.entries(columns)" />
           <button class="outline" @click="draft.desc = !draft.desc">
             <component :is="draft.desc ? ArrowDown : ArrowUp" :size="16" />{{ draft.desc ? '降序' : '升序' }}
           </button>
@@ -198,20 +148,6 @@ function choose(v: string) {
             {{ v }}
           </button>
         </div>
-        <div class="section-label">组合条件</div>
-        <button v-for="f in facetKeys" :key="f" class="menu-row" @click="step = f">
-          <component :is="icons[f]" :size="17" />{{ facetsNames[f] }}<span class="grow" />
-          <small class="ellipsis">{{
-            draft[f].map((v) => facetLabel(f, v)).join('、') || '全部'
-          }}</small><ChevronRight :size="16" />
-        </button>
-        <button class="menu-row" @click="step = 'excludeTags'">
-          排除标签<span class="grow" /><small class="ellipsis">{{ draft.excludeTags.join('、') || '无' }}</small
-          ><ChevronRight :size="16" />
-        </button>
-        <label class="switch-row" v-if="draft.labels.length > 1"
-          >同时包含所选标签<input class="switch" type="checkbox" v-model="draft.requireAll"
-        /></label>
       </div>
       <div class="panel-actions">
         <button class="outline" @click="draft = cleanFilter()">重置</button>
@@ -224,34 +160,55 @@ function choose(v: string) {
       <div class="search-box">
         <Search :size="17" /><input v-model="query" type="search" :placeholder="'搜索' + facetsNames[k]" />
       </div>
-      <button class="text-link" @click="multi = !multi">{{ multi ? '单选' : '多选' }}</button>
+      <button v-if="!aliases" class="text-link" @click="multi = !multi">{{ multi ? '单选' : '多选' }}</button>
     </div>
     <div class="panel-main flush">
+      <p v-if="aliases" class="note">手动设置的简称优先，清空并保存可恢复默认显示。</p>
       <button
+        v-if="!aliases"
         class="menu-row"
         @click="
           () => {
             filter[k] = []
-            closePanel()
+            closePanel(true)
           }
         "
       >
         全部{{ facetsNames[k] }}<span class="grow" /><Check v-if="!filter[k].length" :size="16" />
       </button>
       <template v-for="[v, count] in matches" :key="v">
-        <form v-if="editing && editing === v" @submit.prevent="setAlias(v)" class="flex menu-row">
-          <input v-model="aliasDraft" class="control" maxlength="32" :placeholder="v" aria-label="站点简称" />
+        <form
+          v-if="editing && editing === v"
+          @submit.prevent="setAlias(v)"
+          class="flex menu-row"
+          data-inline-page
+        >
+          <input
+            v-model="aliasDraft"
+            class="control"
+            maxlength="32"
+            :placeholder="defaultSite(v) || v"
+            aria-label="站点简称"
+          />
           <button class="text-link">保存</button
           ><button type="button" class="text-link" @click="editing = ''">取消</button>
         </form>
-        <div v-else class="facet-line">
+        <button v-else-if="aliases && v" class="menu-row" :aria-label="'编辑简称 ' + v" @click="editAlias(v)">
+          <span class="grow"
+            >{{ facetLabel('sites', v) }}<small v-if="facetLabel('sites', v) !== v">{{ v }}</small></span
+          >
+          <small v-if="options.aliases[v]">自定义</small><small v-else-if="defaultSite(v)">内置</small
+          ><Pencil :size="15" />
+        </button>
+        <div v-else-if="!aliases" class="facet-line">
           <button
             :class="['menu-row', { 'is-on': (multi ? picks : filter[k]).includes(v) }]"
             @click="choose(v)"
           >
             <component :is="icons[k]" :size="17" />
             <span class="grow"
-              >{{ facetLabel(k, v) }}<small v-if="k === 'sites' && options.aliases[v]">{{ v }}</small></span
+              >{{ facetLabel(k, v)
+              }}<small v-if="k === 'sites' && facetLabel('sites', v) !== v">{{ v }}</small></span
             >
             <Check v-if="(multi ? picks : filter[k]).includes(v)" :size="16" /><small>{{
               number(count)
@@ -261,12 +218,7 @@ function choose(v: string) {
             class="iconbtn sub"
             v-if="k === 'sites' && v"
             :aria-label="'编辑简称 ' + v"
-            @click="
-              () => {
-                editing = v
-                aliasDraft = options.aliases[v] || ''
-              }
-            "
+            @click="editAlias(v)"
           >
             <Pencil :size="15" />
           </button>
@@ -281,7 +233,7 @@ function choose(v: string) {
         @click="
           () => {
             filter[k] = picks
-            closePanel()
+            closePanel(true)
           }
         "
       >

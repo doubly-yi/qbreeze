@@ -4,6 +4,7 @@ import {
   ui,
   connect,
   refresh,
+  reconnect,
   login,
   mobile,
   openAdd,
@@ -19,7 +20,7 @@ import { errorText } from './api.ts'
 import Desktop from './Desktop.vue'
 import Phone from './Phone.vue'
 import Brand from './Brand.vue'
-import Overlay from './Overlay.vue'
+import { disableLeaving } from './motion.ts'
 import Panels from './Panels.vue'
 import Inspector from './Inspector.vue'
 import { useMobileBack } from './back.ts'
@@ -61,7 +62,11 @@ function key(e: KeyboardEvent) {
     return
   }
   if (ui.session !== 'ready' || ui.confirm || ui.panel || mobile.value) return
-  if (e.target instanceof HTMLElement && e.target.matches('input,textarea,select,[contenteditable]')) return
+  if (
+    e.target instanceof HTMLElement &&
+    e.target.matches('input,textarea,select,[role=combobox],[contenteditable]')
+  )
+    return
   if (e.key === '/') {
     e.preventDefault()
     document.getElementById('task-search')?.focus()
@@ -134,44 +139,47 @@ onBeforeUnmount(() => {
   <div class="loading" v-else-if="ui.session !== 'ready'">
     <Brand />
     <p class="sub">{{ ui.problem || '正在连接 qBittorrent…' }}</p>
-    <button v-if="ui.problem" class="soft" @click="refresh(true)">重新连接</button>
+    <button v-if="ui.problem" class="soft" @click="reconnect">重新连接</button>
   </div>
   <template v-else>
     <button v-if="ui.problem" class="connection" @click="refresh(true)">{{ ui.problem }} · 点此重试</button>
     <div style="display: contents" :inert="!!(ui.panel || ui.confirm || (mobile && detail))">
       <Phone v-if="mobile" />
       <Desktop v-else>
-        <aside v-if="detail" class="inspector"><Inspector :key="detail.hash" :t="detail" /></aside>
+        <Transition name="drawer" @before-leave="disableLeaving">
+          <aside v-if="detail" class="inspector"><Inspector :key="detail.hash" :t="detail" /></aside>
+        </Transition>
       </Desktop>
     </div>
-    <Overlay v-if="detail && mobile && !ui.panel" title="任务详情" tall @close="ui.detail = ''">
-      <Inspector :key="detail.hash" :t="detail" />
-    </Overlay>
-    <Panels v-if="ui.panel" :key="ui.panel" />
+    <Transition name="popup" @before-leave="disableLeaving">
+      <Panels v-if="ui.panel || (detail && mobile)" />
+    </Transition>
     <div v-if="dragging" class="scrim" style="pointer-events: none">
       <div class="confirm-box"><h2>松开以添加种子文件</h2></div>
     </div>
-    <div v-if="ui.confirm" class="scrim confirm-layer" @click.self="answer(false)">
-      <section
-        role="alertdialog"
-        aria-modal="true"
-        aria-label="确认操作"
-        class="confirm-box"
-        @keydown.tab.prevent="
-          ($event.target === confirmCancel
-            ? (confirmCancel?.nextElementSibling as HTMLElement)
-            : confirmCancel
-          )?.focus()
-        "
-      >
-        <h2>确认操作</h2>
-        <p>{{ ui.confirm }}</p>
-        <div class="pair">
-          <button class="outline" ref="confirmCancel" @click="answer(false)">取消</button>
-          <button :class="ui.confirmDanger ? 'danger-button' : 'primary'" @click="answer(true)">确认</button>
-        </div>
-      </section>
-    </div>
+    <Transition name="popup" @before-leave="disableLeaving">
+      <div v-if="ui.confirm" class="scrim confirm-layer">
+        <section
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="确认操作"
+          class="confirm-box"
+          @keydown.tab.prevent="
+            ($event.target === confirmCancel
+              ? (confirmCancel?.nextElementSibling as HTMLElement)
+              : confirmCancel
+            )?.focus()
+          "
+        >
+          <h2>确认操作</h2>
+          <p>{{ ui.confirm }}</p>
+          <div class="pair">
+            <button class="outline" ref="confirmCancel" @click="answer(false)">取消</button>
+            <button :class="ui.confirmDanger ? 'danger-button' : 'primary'" @click="answer(true)">确认</button>
+          </div>
+        </section>
+      </div>
+    </Transition>
     <div
       v-if="ui.notice && !(ui.noticeTask && (ui.panel || ui.confirm || ui.selecting || (mobile && detail)))"
       role="status"

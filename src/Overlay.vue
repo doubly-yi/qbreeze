@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { X } from '@lucide/vue'
+import { ChevronLeft, X } from '@lucide/vue'
 import { ui } from './store.ts'
-const p = defineProps<{ title: string; tall?: boolean; wide?: boolean }>()
+const p = defineProps<{ title: string; tall?: boolean; wide?: boolean; nested: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const box = ref<HTMLElement>()
 const previous = document.activeElement as HTMLElement | null
-let start = 0
+let start: Touch | undefined
 function down(e: TouchEvent) {
-  start = e.touches[0].clientY
+  start = e.touches.length === 1 ? e.touches[0] : undefined
 }
 function up(e: TouchEvent) {
-  if (e.changedTouches[0].clientY - start > 75) emit('close')
+  if (!start) return
+  const point = e.changedTouches[0]
+  const dy = point.clientY - start.clientY
+  if (dy > 75 && dy > Math.abs(point.clientX - start.clientX) * 1.4) emit('close')
+  start = undefined
 }
 function trap(e: KeyboardEvent) {
   if (e.key !== 'Tab' || !box.value) return
@@ -32,7 +36,7 @@ onMounted(() => box.value?.focus({ preventScroll: true }))
 onUnmounted(() => previous?.focus({ preventScroll: true }))
 </script>
 <template>
-  <div class="scrim" :inert="!!ui.confirm" @click.self="emit('close')">
+  <div class="scrim" :inert="!!ui.confirm">
     <section
       ref="box"
       :class="['sheet', { tall, wide }]"
@@ -42,10 +46,26 @@ onUnmounted(() => previous?.focus({ preventScroll: true }))
       tabindex="-1"
       @keydown="trap"
     >
-      <div class="sheet-head" @touchstart.passive="down" @touchend.passive="up">
-        <h2 class="ellipsis">{{ title }}</h2>
-        <span class="grow" /><slot name="right" />
-        <button class="iconbtn" aria-label="关闭" :disabled="ui.saving" @click="emit('close')">
+      <div
+        class="sheet-head"
+        :class="{ nested }"
+        @touchstart.passive="down"
+        @touchend.passive="up"
+        @touchcancel="start = undefined"
+      >
+        <button
+          v-if="nested"
+          type="button"
+          class="back-link"
+          aria-label="返回上一级"
+          :disabled="ui.saving"
+          @click="emit('close')"
+        >
+          <ChevronLeft :size="20" />返回
+        </button>
+        <h2 :key="title" class="ellipsis">{{ title }}</h2>
+        <span class="grow" />
+        <button v-if="!nested" class="iconbtn" aria-label="关闭" :disabled="ui.saving" @click="emit('close')">
           <X :size="19" />
         </button>
       </div>

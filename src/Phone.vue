@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ArrowDownUp, Globe, Plus, Tag, Ellipsis, Search, SlidersHorizontal } from '@lucide/vue'
+import {
+  ArrowDownUp,
+  ChartNoAxesColumn,
+  Plus,
+  LayoutGrid,
+  Settings,
+  Search,
+  SlidersHorizontal,
+} from '@lucide/vue'
+import { vRail } from './motion.ts'
 import { states } from './model.ts'
 import { ui, filter, cancelSelect, rows, allFiltered, open, openAdd, number, options } from './store.ts'
 import Brand from './Brand.vue'
@@ -32,7 +41,7 @@ const list = ref<InstanceType<typeof VirtualList>>()
       </button>
     </div>
     <div v-else class="mobile-head">
-      <button aria-label="全局概览" @click="open('global')"><Brand /></button><span class="grow" />
+      <Brand /><span class="grow" />
       <button class="iconbtn" aria-label="搜索" @click="ui.searching = true"><Search :size="21" /></button>
       <button
         class="textbtn select-trigger"
@@ -54,7 +63,7 @@ const list = ref<InstanceType<typeof VirtualList>>()
     </div>
     <template v-else>
       <div class="mobile-tabs">
-        <div class="status-options">
+        <div class="status-options" v-rail="filter.state">
           <button
             v-for="k in ['all', 'down', 'seed', 'stopped']"
             :key="k"
@@ -63,6 +72,7 @@ const list = ref<InstanceType<typeof VirtualList>>()
             @click="filter.state = k"
           >
             {{ states[k] }}<span v-if="filter.state === k">{{ number(rows.length) }}</span>
+            <i v-if="filter.state === k" class="active-line" aria-hidden="true" />
           </button>
         </div>
         <button class="iconbtn filterbtn" aria-label="筛选与排序" @click="open('filters')">
@@ -79,12 +89,14 @@ const list = ref<InstanceType<typeof VirtualList>>()
     <div v-if="ui.selecting" class="multi-foot"><BatchButtons /></div>
     <div v-else>
       <button class="navitem nav-on" @click="ui.scrollReset++"><ArrowDownUp :size="20" />传输</button>
-      <button class="navitem" @click="open('sites')"><Globe :size="21" />站点</button>
+      <button class="navitem" aria-label="全局概览" @click="open('global')">
+        <ChartNoAxesColumn :size="21" />概览
+      </button>
       <button class="main-plus" aria-label="添加任务" @click="openAdd()">
         <span><Plus :size="26" /></span>
       </button>
-      <button class="navitem" @click="open('labels')"><Tag :size="21" />标签</button>
-      <button class="navitem" @click="open('more')"><Ellipsis :size="22" />更多</button>
+      <button class="navitem" @click="open('tools')"><LayoutGrid :size="20" />工具</button>
+      <button class="navitem" @click="open('settings')"><Settings :size="21" />设置</button>
     </div>
   </footer>
 </template>

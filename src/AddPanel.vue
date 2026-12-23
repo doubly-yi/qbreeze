@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
+import { choices } from './settings.ts'
+import { namedItems, numericItems } from './choice.ts'
 import { computed, reactive, ref, shallowRef, watch, onUnmounted } from 'vue'
 import { FileUp, X, Download, LoaderCircle, Clipboard } from '@lucide/vue'
 import { api, lines, type Params, errorText } from './api.ts'
@@ -40,7 +43,6 @@ protectChanges(
       tags.value.length > 0 ||
       JSON.stringify(form) !== originalForm),
 )
-onUnmounted(() => protectChanges(null))
 const count = computed(() => lines(urls.value).length + files.value.length)
 const canPaste = !!navigator.clipboard?.readText
 const defaults = computed(() => db.value.categories.get(form.category)?.savePath || prefs.value.save_path)
@@ -175,6 +177,7 @@ async function add() {
     toast(notice, id)
   }
 }
+const filePriorities = numericItems(priorityOptions)
 </script>
 <template>
   <form @submit.prevent="add">
@@ -242,9 +245,7 @@ async function add() {
               <span class="grow wrap"
                 >{{ f.path }}<small class="sub"> · {{ bytes(f.length) }}</small></span
               >
-              <select v-model.number="priorities[i]" class="control" style="width: 100px">
-                <option v-for="(v, n) in priorityOptions" :key="n" :value="n">{{ v }}</option>
-              </select>
+              <Choice v-model="priorities[i]" style="width: 100px" :items="filePriorities" />
             </label>
             <button
               type="button"
@@ -259,10 +260,7 @@ async function add() {
       </div>
       <label class="form-field"
         >分类
-        <select class="control" v-model="form.category">
-          <option value="">未分类</option>
-          <option v-for="c in db.categories.keys()" :key="c" :value="c">{{ c }}</option>
-        </select>
+        <Choice v-model="form.category" :items="[['', '未分类'], ...namedItems(db.categories.keys())]" />
       </label>
       <TagInput v-model="tags" />
       <PathInput
@@ -295,19 +293,15 @@ async function add() {
             />
           </div>
           <label class="form-field"
-            >内容布局<select class="control" v-model="form.contentLayout">
-              <option value="Original">原始布局</option>
-              <option value="Subfolder">创建子目录</option>
-              <option value="NoSubfolder">不创建子目录</option>
-            </select></label
-          >
+            >内容布局<Choice
+              v-model="form.contentLayout"
+              :items="Object.entries(choices.torrent_content_layout)"
+          /></label>
           <label class="form-field"
-            >停止条件<select class="control" v-model="form.stopCondition">
-              <option value="None">无</option>
-              <option value="MetadataReceived">获得元数据后</option>
-              <option value="FilesChecked">完成校验后</option>
-            </select></label
-          >
+            >停止条件<Choice
+              v-model="form.stopCondition"
+              :items="Object.entries(choices.torrent_stop_condition)"
+          /></label>
           <div>
             <label class="switch-row"
               >添加到队首<input type="checkbox" class="switch" v-model="form.addToTopOfQueue"

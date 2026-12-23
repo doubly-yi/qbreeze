@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
 import { ref, reactive, shallowRef } from 'vue'
 import { Download, Trash2, Plus, ArrowLeft } from '@lucide/vue'
 import { api, lines } from './api.ts'
@@ -83,6 +84,13 @@ async function remove(t: Task) {
       await reload()
   }
 }
+const pieceSizes = [
+  [0, '自动'],
+  ...Array.from(
+    { length: 11 },
+    (_, i) => [2 ** (i + 14), i < 6 ? 2 ** (i + 4) + ' KiB' : 2 ** (i - 6) + ' MiB'] as const,
+  ),
+] as const
 </script>
 <template>
   <template v-if="showing">
@@ -112,20 +120,15 @@ async function remove(t: Task) {
       <PathInput label="源文件或目录" v-model="form.sourcePath" files />
       <div class="pair">
         <label class="form-field"
-          >种子格式<select v-model="form.format" class="control">
-            <option value="hybrid">混合</option>
-            <option value="v1">v1</option>
-            <option value="v2">v2</option>
-          </select></label
-        >
-        <label class="form-field"
-          >分片大小<select v-model.number="form.pieceSize" class="control">
-            <option :value="0">自动</option>
-            <option v-for="j in 11" :key="j" :value="2 ** (j + 13)">
-              {{ j <= 6 ? 2 ** (j + 3) + ' KiB' : 2 ** (j - 7) + ' MiB' }}
-            </option>
-          </select></label
-        >
+          >种子格式<Choice
+            v-model="form.format"
+            :items="[
+              ['hybrid', '混合'],
+              ['v1', 'v1'],
+              ['v2', 'v2'],
+            ]"
+        /></label>
+        <label class="form-field">分片大小<Choice v-model="form.pieceSize" :items="pieceSizes" /></label>
       </div>
       <label class="form-field"
         >Tracker 地址<textarea

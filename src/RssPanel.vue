@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
+import { namedItems } from './choice.ts'
 import { computed, ref, shallowRef, onMounted } from 'vue'
 import {
   Folder,
@@ -6,7 +8,6 @@ import {
   Plus,
   RefreshCw,
   Trash2,
-  ChevronLeft,
   Check,
   ChevronRight,
   Settings,
@@ -37,6 +38,9 @@ interface Feed {
   folder: boolean
   error: boolean
 }
+import { useSubpage } from './navigation.ts'
+import { vShift } from './motion.ts'
+const fromArticle = ref(false)
 const mode = ref<Mode>('feeds'),
   feeds = shallowRef<Feed[]>([]),
   rules = shallowRef<QSettings>({})
@@ -95,6 +99,7 @@ function select(f: Feed) {
   else mode.value = 'articles'
 }
 function edit(f?: Feed) {
+  fromArticle.value = mode.value === 'articles'
   selected.value = f?.path || ''
   kind.value = f?.folder ? 'folder' : 'feed'
   path.value = f?.path || ''
@@ -102,8 +107,25 @@ function edit(f?: Feed) {
   interval.value = ''
   mode.value = f ? 'edit' : 'new'
 }
+useSubpage(
+  () => (mode.value === 'articles' || (mode.value === 'edit' && fromArticle.value) ? '订阅文章' : ''),
+  back,
+)
+useSubpage(
+  () =>
+    mode.value === 'rule'
+      ? '编辑规则'
+      : mode.value === 'new'
+        ? '添加订阅'
+        : mode.value === 'edit'
+          ? '编辑订阅'
+          : '',
+  back,
+)
 function back() {
-  mode.value = mode.value === 'rule' ? 'rules' : 'feeds'
+  mode.value =
+    mode.value === 'edit' && fromArticle.value ? 'articles' : mode.value === 'rule' ? 'rules' : 'feeds'
+  fromArticle.value = false
   ui.error = ''
 }
 async function save() {
@@ -138,6 +160,7 @@ async function save() {
     false,
   )
   if (ok) {
+    if (fromArticle.value) selected.value = name
     back()
     await reload()
   }
@@ -145,6 +168,7 @@ async function save() {
 async function remove() {
   if (!(await ask('移除此订阅或文件夹？其中的子项也将移除。', true))) return
   if (await run(() => api.post('rss/removeItem', { path: selected.value }), '已移除订阅', false, false)) {
+    fromArticle.value = false
     back()
     await reload()
   }
@@ -237,7 +261,7 @@ async function removeRule() {
 onMounted(reload)
 </script>
 <template>
-  <div class="toolbar">
+  <div class="toolbar" v-if="mode === 'feeds' || mode === 'rules' || mode === 'articles'">
     <template v-if="mode === 'feeds' || mode === 'rules'">
       <div class="segment grow">
         <button :aria-pressed="mode === 'feeds'" @click="mode = 'feeds'">订阅</button
@@ -246,16 +270,7 @@ onMounted(reload)
       <button class="iconbtn" aria-label="重新载入" @click="reload"><RefreshCw :size="17" /></button>
     </template>
     <template v-else>
-      <button class="text-link" @click="back"><ChevronLeft :size="15" />返回</button>
-      <span class="grow ellipsis">{{
-        mode === 'articles'
-          ? current?.name
-          : mode === 'rule'
-            ? '编辑规则'
-            : mode === 'edit'
-              ? '编辑订阅'
-              : '添加订阅'
-      }}</span>
+      <span class="grow ellipsis">{{ current?.name }}</span>
       <button
         v-if="mode === 'articles' && current"
         class="iconbtn"
@@ -267,7 +282,7 @@ onMounted(reload)
     </template>
   </div>
   <template v-if="mode === 'feeds'">
-    <div class="panel-main flush">
+    <div class="panel-main flush" v-shift.in="-1">
       <button class="note full wrap" v-if="!prefs.rss_processing_enabled" @click="open('settings')">
         RSS 处理已关闭，前往 qB 偏好设置启用 <ChevronRight :size="14" />
       </button>
@@ -325,7 +340,7 @@ onMounted(reload)
     </div>
   </template>
   <template v-else-if="mode === 'rules'">
-    <div class="panel-main flush">
+    <div class="panel-main flush" v-shift.in="1">
       <button v-if="!prefs.rss_auto_downloading_enabled" class="note full wrap" @click="open('settings')">
         自动下载已关闭，前往 qB 偏好设置启用 <ChevronRight :size="15" />
       </button>
@@ -372,20 +387,21 @@ onMounted(reload)
         </label>
       </div>
       <label class="form-field"
-        >分类<select class="control" v-model="rule.torrentParams.category">
-          <option value="">未分类</option>
-          <option v-for="name in db.categories.keys()" :key="name">{{ name }}</option>
-        </select></label
-      >
+        >分类<Choice
+          v-model="rule.torrentParams.category"
+          :items="[['', '未分类'], ...namedItems(db.categories.keys())]"
+      /></label>
       <TagInput v-model="rule.torrentParams.tags" />
       <PathInput label="保存路径" v-model="rule.torrentParams.save_path" />
       <label class="form-field"
-        >添加后<select v-model="rule.torrentParams.stopped" class="control">
-          <option :value="undefined">沿用默认</option>
-          <option :value="true">保持停止</option>
-          <option :value="false">立即启动</option>
-        </select></label
-      >
+        >添加后<Choice
+          v-model="rule.torrentParams.stopped"
+          :items="[
+            [undefined, '沿用默认'],
+            [true, '保持停止'],
+            [false, '立即启动'],
+          ]"
+      /></label>
       <button type="button" v-if="oldName" class="text-link" @click="matchingArticles">
         查看已保存规则的匹配结果
       </button>

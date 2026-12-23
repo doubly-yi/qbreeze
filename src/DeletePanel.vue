@@ -2,8 +2,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { TriangleAlert } from '@lucide/vue'
 import { ui, all, target, preferences, report, run, closePanel, bytes, site } from './store.ts'
-import { api } from './api.ts'
-import { sharedCount } from './model.ts'
+import { api, hashes } from './api.ts'
+import { sharedCount, type Torrent } from './model.ts'
 const files = ref(false),
   ready = ref(false)
 const ids = [...ui.actionIds]
@@ -29,8 +29,35 @@ onMounted(async () => {
 async function submit() {
   if (!valid.value || ui.saving) return
   const purge = files.value
+  const reviewed = target.value.map(({ hash, name, added_on, save_path, content_path }) => ({
+    hash,
+    name,
+    added_on,
+    save_path,
+    content_path,
+  }))
   await run(
     async () => {
+      if (purge) {
+        // Use a POST read to avoid URL size limits on large selections.
+        const current = await api.post<Torrent[]>('torrents/info', { hashes: hashes(ids) })
+        const byId = new Map(current.map((t) => [t.hash, t]))
+        if (
+          ui.panel !== 'delete' ||
+          !valid.value ||
+          reviewed.some((t) => {
+            const latest = byId.get(t.hash)
+            return (
+              !latest ||
+              latest.name !== t.name ||
+              latest.added_on !== t.added_on ||
+              latest.save_path !== t.save_path ||
+              latest.content_path !== t.content_path
+            )
+          })
+        )
+          throw new Error('所选任务或路径已变化，未删除。请重新选择并确认。')
+      }
       await api.delete(ids, purge)
       if (ids.includes(ui.detail)) ui.detail = ''
     },
@@ -47,6 +74,7 @@ async function submit() {
         <span class="wrap">{{ t.name }}</span><small
           >{{ t.sites.map(site).join(' · ') || '无站点' }} · {{ bytes(t.size) }}</small
         >
+        <small v-if="files" class="wrap">{{ t.content_path || t.save_path }}</small>
       </div>
     </div>
     <p v-if="!ready" class="explain">正在读取 qB 删除偏好…</p>

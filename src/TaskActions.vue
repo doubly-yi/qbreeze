@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
+import { namedItems } from './choice.ts'
 import { computed, ref, reactive } from 'vue'
 import {
   Pencil,
@@ -31,12 +33,14 @@ import { shareActions } from './columns.ts'
 import { shareRemovalNotice } from './settings.ts'
 import TagInput from './TagInput.vue'
 import PathInput from './PathInput.vue'
+import LineField from './LineField.vue'
 
 const prefsQueue = computed(() => !!(db.value.server.queueing ?? prefs.value.queueing_enabled))
 const ids = [...ui.actionIds],
   single = ids.length === 1
 const t = target.value[0]
 const valid = computed(() => ids.length > 0 && target.value.length === ids.length)
+const panel = ui.panel
 const isComment = ui.command === 'comment'
 const name = ref(isComment ? t?.comment || '' : t?.name || '')
 const category = ref<string | null>(null)
@@ -226,7 +230,7 @@ async function download() {
 </script>
 <template>
   <div v-if="!valid" class="panel-main"><p class="alert">任务已变化，请重新选择。</p></div>
-  <template v-else-if="ui.panel === 'actions'">
+  <template v-else-if="panel === 'actions'">
     <div class="panel-main">
       <div class="ellipsis sub">{{ single ? t.name : '已选 ' + ids.length + ' 项任务' }}</div>
       <div class="action-grid">
@@ -278,7 +282,7 @@ async function download() {
       <button class="menu-row danger" @click="open('delete')"><Trash2 :size="17" />删除任务</button>
     </div>
   </template>
-  <template v-else-if="ui.panel === 'taskOptions'">
+  <template v-else-if="panel === 'taskOptions'">
     <div class="panel-main">
       <label v-for="s in switches" :key="s.key" class="switch-row">
         <span>{{ s.label }}<small v-if="hasEnabled(s.key) && !allEnabled(s.key)">部分任务已开启</small></span>
@@ -293,16 +297,19 @@ async function download() {
       <p class="note">更改会立即应用到 {{ ids.length }} 项任务。</p>
     </div>
   </template>
-  <form v-else-if="ui.panel === 'organize'" @submit.prevent="organize">
+  <form v-else-if="panel === 'organize'" @submit.prevent="organize">
     <div class="panel-main stack">
       <p class="explain wrap">{{ single ? t.name : '已选 ' + ids.length + ' 项任务' }}</p>
       <label class="form-field"
         >分类
-        <select class="control" v-model="category">
-          <option :value="null">保持原分类{{ single ? ' · ' + (t.category || '未分类') : '' }}</option>
-          <option value="">移除分类</option>
-          <option v-for="c in db.categories.keys()" :key="c" :value="c">{{ c }}</option>
-        </select>
+        <Choice
+          v-model="category"
+          :items="[
+            [null, '保持原分类' + (single ? ' · ' + (t.category || '未分类') : '')],
+            ['', '移除分类'],
+            ...namedItems(db.categories.keys()),
+          ]"
+        />
       </label>
       <div v-if="single && t.labels.length" class="explain">当前标签 · {{ t.labels.join('，') }}</div>
       <div class="segment">
@@ -334,30 +341,29 @@ async function download() {
       </button>
     </div>
   </form>
-  <form v-else-if="ui.panel === 'rename'" @submit.prevent="rename">
+  <form v-else-if="panel === 'rename'" @submit.prevent="rename">
     <div class="panel-main">
       <label v-if="isComment" class="form-field"
         >任务注释<textarea class="control" v-model="name" rows="6" />
       </label>
-      <label v-else class="form-field">任务名称<input class="control" v-model="name" required /></label>
+      <label v-else class="form-field">任务名称<LineField v-model="name" required /></label>
     </div>
     <div class="panel-actions"><button class="primary" :disabled="ui.saving">保存</button></div>
   </form>
-  <form v-else-if="ui.panel === 'location'" @submit.prevent="move">
+  <form v-else-if="panel === 'location'" @submit.prevent="move">
     <div class="panel-main stack">
       <label class="form-field"
-        >路径类型<select
-          class="control"
+        >路径类型<Choice
           v-model="locationType"
           @change="
             path = single ? (locationType === 'setDownloadPath' ? t.download_path : t.save_path) || '' : ''
           "
-        >
-          <option value="setLocation">移动内容并设置位置</option>
-          <option value="setSavePath">更改保存路径</option>
-          <option value="setDownloadPath">更改未完成下载路径</option>
-        </select></label
-      >
+          :items="[
+            ['setLocation', '移动内容并设置位置'],
+            ['setSavePath', '更改保存路径'],
+            ['setDownloadPath', '更改未完成下载路径'],
+          ]"
+      /></label>
       <PathInput
         label="目标目录"
         v-model="path"
@@ -376,7 +382,7 @@ async function download() {
       </button>
     </div>
   </form>
-  <form v-else-if="ui.panel === 'limits'" @submit.prevent="applyLimits">
+  <form v-else-if="panel === 'limits'" class="task-limits" @submit.prevent="applyLimits">
     <div class="panel-main stack">
       <p class="note">
         限速填 0 表示不限。{{ single ? '' : '留空保持现状。' }}本次修改作用于 {{ ids.length }} 项任务。
@@ -422,10 +428,8 @@ async function download() {
           /></label>
         </div>
         <label class="form-field"
-          >达限后动作<select class="control" v-model="share.shareLimitAction">
-            <option v-for="(v, k) in shareActions" :key="k" :value="k">{{ v }}</option>
-          </select></label
-        >
+          >达限后动作<Choice v-model="share.shareLimitAction" :items="Object.entries(shareActions)"
+        /></label>
       </template>
     </div>
     <div class="panel-actions"><button class="primary" :disabled="!canLimit || ui.saving">应用</button></div>

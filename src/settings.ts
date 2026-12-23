@@ -1,4 +1,5 @@
 import { changes, type QSettings } from './api.ts'
+import { protectedKeys, sectionOf } from './protected.ts'
 
 export const shareSettingKeys = [
   'max_ratio_act',
@@ -262,27 +263,7 @@ export const catalog: Record<string, Record<string, string>> = {
     dht_bootstrap_nodes: 'DHT 引导节点',
   },
 }
-const locked = new Set([
-  'autorun_enabled',
-  'autorun_program',
-  'autorun_on_torrent_added_enabled',
-  'autorun_on_torrent_added_program',
-  'python_executable_path',
-  'web_ui_api_key',
-  'current_interface_name',
-  'add_trackers_url_list',
-  'bypass_local_auth',
-  'bypass_auth_subnet_whitelist_enabled',
-  'bypass_auth_subnet_whitelist',
-  'web_ui_csrf_protection_enabled',
-  'web_ui_clickjacking_protection_enabled',
-  'web_ui_host_header_validation_enabled',
-  'web_ui_use_custom_http_headers_enabled',
-  'web_ui_custom_http_headers',
-  'ignore_ssl_errors',
-  'ssrf_mitigation',
-  'validate_https_tracker_certificate',
-])
+const derived = new Set(['current_interface_name', 'add_trackers_url_list'])
 export const hidden = new Set([
   'web_ui_api_key',
   'autorun_program',
@@ -310,7 +291,14 @@ export const divisors: Record<string, number> = {
   socket_receive_buffer_size: 1024,
 }
 export const settings = Object.entries(catalog).flatMap(([group, fields]) =>
-  Object.entries(fields).map(([key, label]) => ({ key, label, group, readonly: locked.has(key) })),
+  Object.entries(fields).map(([key, label]) => ({
+    key,
+    label,
+    group,
+    readonly: derived.has(key),
+    section: sectionOf(key),
+    regular: !derived.has(key) && !protectedKeys.has(key) && key !== 'web_ui_api_key',
+  })),
 )
 export const choices: Record<string, Record<string, string>> = {
   file_log_age_type: { 0: '天', 1: '月', 2: '年' },
@@ -355,11 +343,11 @@ export function settingsDraft(original: QSettings) {
   }
   return values
 }
-const keys = settings.filter((s) => !s.readonly).map((s) => s.key)
+const keys = settings.filter((s) => s.regular).map((s) => s.key)
 export function diffSettings(original: QSettings, draft: QSettings) {
   const edit = { ...draft }
-  for (const { key: k, label, readonly } of settings) {
-    if (readonly || !Object.hasOwn(original, k) || !Object.hasOwn(edit, k)) continue
+  for (const { key: k, label, regular } of settings) {
+    if (!regular || !Object.hasOwn(original, k) || !Object.hasOwn(edit, k)) continue
     const val = edit[k]
     if (secrets.has(k) && !val) {
       delete edit[k]

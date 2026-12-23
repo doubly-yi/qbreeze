@@ -11,7 +11,7 @@ test('设备间显示偏好仅手动备份，拒绝写入其他客户端数据',
   })
   await page.route('**/api/v2/clientdata/load', (r) => r.fulfill({ json: saved }))
   await page.goto('/')
-  await btn(page, '更多').click()
+  await btn(page, '设置').click()
   await btn(page, '界面与显示').click()
   await btn(page, '深色').click()
   await btn(page, '备份显示偏好').click()

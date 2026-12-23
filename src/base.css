@@ -308,9 +308,10 @@ button svg {
   color: var(--quiet);
   font-weight: 480;
 }
-.status-options button.chosen:after {
-  content: '';
+.active-line {
   position: absolute;
+  pointer-events: none;
+  transform-origin: left center;
   bottom: -1px;
   left: 0;
   right: 0;

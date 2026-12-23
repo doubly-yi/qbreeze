@@ -30,7 +30,9 @@ test('空实例给出添加入口，详情的全部标签在窄屏均可看到',
   await page.locator('.task').first().click()
   for (const width of [320, 393, 1042, 1440]) {
     await page.setViewportSize({ width, height: 810 })
-    const tabs = page.locator('.inspector-tabs')
+    const tabs = page.getByRole('navigation', { name: '详情分栏' })
+    await expect(tabs).toHaveCount(1)
+    await expect(page.locator('.inspector-tabs')).toHaveCount(1)
     await expect(tabs).toBeVisible()
     expect.soft(await tabs.evaluate((el) => el.scrollWidth - el.clientWidth), String(width)).toBeLessThan(3)
   }

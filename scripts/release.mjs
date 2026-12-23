@@ -28,7 +28,9 @@ const worker = readFileSync('scripts/sw.js', 'utf8')
   .replace('__STATIC_ASSETS__', JSON.stringify(files))
 writeFileSync(out + 'sw.js', worker)
 const archive = {}
-for (const name of [...files, 'sw.js', 'licenses.txt']) archive['public/' + name] = readFileSync(out + name)
+// Operators can replace the site-name configuration without invalidating the app shell.
+for (const name of [...files, 'sw.js', 'licenses.txt', 'trackers.json'])
+  archive['public/' + name] = readFileSync(out + name)
 const data = zipSync(archive, { level: 9, mtime: new Date(2000, 0, 1) })
 const filename = `qbreeze-${meta.version}.zip`
 const checksum = createHash('sha256').update(data).digest('hex')

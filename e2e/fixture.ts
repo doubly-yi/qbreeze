@@ -65,6 +65,8 @@ export async function mock(page: Page, options = { auth: true, deleteFiles: fals
     软件: { name: '软件', savePath: '/demo/软件' },
   }
   const rates: Record<string, number> = {}
+  const tags = new Set(['纪录片', '镜像', '高清', '剧集', '音乐', '辅种', '保种', '已整理', '素材'])
+  let alt = false
   const prefs = {
     delete_torrent_content_files: options.deleteFiles,
     save_path: '/demo',
@@ -106,6 +108,19 @@ export async function mock(page: Page, options = { auth: true, deleteFiles: fals
       categories[name] = { name, savePath: p.get('savePath') }
     }
     if (path === 'torrents/categories') return ok(categories)
+    if (path === 'torrents/tags') return ok([...tags])
+    if (path === 'torrents/createTags' || path === 'torrents/deleteTags') {
+      for (const t of p.get('tags')!.split(',')) {
+        if (path === 'torrents/createTags') tags.add(t)
+        else tags.delete(t)
+      }
+      return ok('')
+    }
+    if (path === 'torrents/count') return ok(String(rows.length))
+    if (path === 'torrents/info') return ok(rows.filter((t) => p.get('hashes')?.split('|').includes(t.hash)))
+    if (path === 'transfer/speedLimitsMode') return ok(alt ? '1' : '0')
+    if (path === 'transfer/toggleSpeedLimitsMode') alt = !alt
+    if (path === 'transfer/setSpeedLimitsMode') alt = p.get('mode') === '1'
     if (/^(transfer|torrents)\/set(Up|Down)loadLimit$/.test(path))
       rates[path.replace('/setU', '/u').replace('/setD', '/d')] = Number(p.get('limit'))
     if (/^transfer\/(up|down)loadLimit$/.test(path)) return ok(String(rates[path] || 0))
@@ -124,6 +139,7 @@ export async function mock(page: Page, options = { auth: true, deleteFiles: fals
         full_update: true,
         server_state: {
           refresh_interval: 6000,
+          use_alt_speed_limits: alt,
           connection_status: 'connected',
           dl_info_speed: 29600000,
           up_info_speed: 7700000,
@@ -133,7 +149,7 @@ export async function mock(page: Page, options = { auth: true, deleteFiles: fals
         },
         torrents: Object.fromEntries(rows.map((r) => [r.hash, r])),
         trackers,
-        tags: ['纪录片', '镜像', '高清', '剧集', '音乐', '辅种', '保种', '已整理', '素材'],
+        tags: [...tags],
         categories,
       })
     }

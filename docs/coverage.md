@@ -1,6 +1,6 @@
 # 功能对照
 
-基线为 [qBittorrent 5.2.3 自带 WebUI](https://github.com/qbittorrent/qBittorrent/tree/release-5.2.3/src/webui/www)。按原生页面实际引用的独立 Web API 路径计，qBreeze 使用其中 97 / 104 个（93.3%）。一个接口可能支撑多种操作，每个接口的选项和界面细节也不尽相同。因此这个比例只描述接口覆盖，不能推算所有操作的完成度或测试通过率。
+对照 qBittorrent 5.2.3，qBreeze 已接入[原生 WebUI](https://github.com/qbittorrent/qBittorrent/tree/release-5.2.3/src/webui/www) 引用的 **104 / 104** 条 Web API 路径，以及[服务端控制器](https://github.com/qbittorrent/qBittorrent/tree/release-5.2.3/src/webui/api)中另外 19 条路径，合计 **123 / 123**。统计单位是去重后的接口路径。一个接口可能有多个参数、调用方式和界面操作，路径统计无法代表所有功能细节或测试通过率。
 
 ## 常用操作
 
@@ -11,11 +11,22 @@
 | 添加 | 链接、磁力链接、哈希、多个种子文件，桌面支持拖放。单条来源可预览并选文件，支持保存路径、独立下载目录、标签、分类、管理模式、启动选项和分享限制 |
 | 详情 | 概览、完整信息、文件树、优先级、文件与目录重命名、Tracker、用户、分片、Web 种子。支持复制和导出 |
 | 监控 | 全局概览、传输统计、剩余空间、缓存、限速、备用模式、运行及用户日志 |
-| 管理 | 分类和标签维护、站点简称、首选项、版本信息、跨设备手动备份显示偏好 |
-| 工具 | 制作种子、RSS 订阅与自动下载规则、调用服务器已有搜索插件并管理它们 |
+| 管理 | 分类与标签维护、内置和自定义站点简称、首选项、网站 Cookie、API 密钥、测试邮件、确认关闭服务、版本信息和跨设备手动备份显示偏好 |
+| 工具 | 制作种子、RSS 订阅与自动下载规则、搜索、插件安装、更新、启停与卸载 |
 | 设备 | 跟随系统或固定深浅色、紧凑行高、单位、刷新间隔。桌面提供 77 个可选字段，手机根据任务状态切换指标 |
 
-5.2.3 测试实例返回的 223 个偏好键中，204 个提供编辑入口。其余 19 个只读或隐藏，包含安全防护、执行命令、API 密钥等。可用字段由服务端返回值决定。详见 [设置定义和只读清单](../src/settings.ts) 与 [列表列定义](../src/columns.ts)。偏好项数量独立计算，不加入上面的路径比例。
+## 偏好设置
+
+[qB 5.2.3 的设置控制器](https://github.com/qbittorrent/qBittorrent/blob/release-5.2.3/src/webui/api/appcontroller.cpp)返回 223 个偏好键。以下数量按键名统计，独立于接口路径数量。
+
+| 处理方式 | 数量 | 说明 |
+| --- | ---: | --- |
+| 常规编辑 | 204 | 保存时只提交有变化的字段及必要的关联字段 |
+| 分组编辑 | 16 | 登录例外、WebUI 防护、自定义响应头、证书与请求防护、外部程序。每组单独确认并检查并发修改 |
+| 单独管理 | 1 | API 密钥使用专用的生成、轮换和删除接口 |
+| 只读 | 2 | 已拉取的 Tracker 列表和当前网络接口名称由 qB 生成，服务端未提供直接写入方式 |
+
+此外，WebUI 密码只能写入，修改时需要输入两次。密码不在上述 223 个返回字段里。配置项会根据服务端实际返回值显示。详见[常规项](../src/settings.ts)、[分组项](../src/protected.ts)与[列表字段](../src/columns.ts)。
 
 ## 路径清单
 
@@ -23,26 +34,29 @@
 
 | 模块 | 已接入的方法 |
 | --- | --- |
-| app | buildInfo getDirectoryContent networkInterfaceAddressList networkInterfaceList preferences setPreferences version |
+| app | buildInfo cookies deleteAPIKey getDirectoryContent networkInterfaceAddressList networkInterfaceList preferences rotateAPIKey sendTestEmail setCookies setPreferences shutdown version |
 | auth | login logout |
 | clientdata | load store |
 | log | main peers |
 | rss | addFeed addFolder items markAsRead matchingArticles moveItem refreshItem removeItem removeRule renameRule rules setFeedURL setRule |
-| search | delete enablePlugin plugins results start stop uninstallPlugin updatePlugins |
+| search | delete enablePlugin installPlugin plugins results start stop uninstallPlugin updatePlugins |
 | sync | maindata torrentPeers |
 | torrentcreator | addTask deleteTask status torrentFile |
 | torrents | add addPeers addTags addTrackers addWebSeeds categories createCategory createTags delete deleteTags editCategory editTracker editWebSeed export fetchMetadata filePrio files parseMetadata pieceAvailability pieceStates properties reannounce recheck removeCategories removeTags removeTrackers removeWebSeeds rename renameFile renameFolder saveMetadata setAutoManagement setCategory setForceStart setLocation setShareLimits setSuperSeeding start stop toggleFirstLastPiecePrio toggleSequentialDownload trackers webseeds |
 | torrents | decreasePrio increasePrio topPrio bottomPrio uploadLimit downloadLimit setUploadLimit setDownloadLimit |
 | transfer | banPeers toggleSpeedLimitsMode uploadLimit downloadLimit setUploadLimit setDownloadLimit |
 
-### 未提供入口
+### 服务端的其他接口
 
-| 模块 | 未接入的方法 |
+| 模块 | 已接入的方法 |
 | --- | --- |
-| app | cookies deleteAPIKey rotateAPIKey sendTestEmail setCookies shutdown |
-| search | installPlugin |
+| app | defaultSavePath processInfo webapiVersion |
+| rss | setFeedRefreshInterval |
+| search | downloadTorrent status |
+| torrents | count info pieceHashes setComment setDownloadPath setSavePath setTags tags SSLParameters setSSLParameters |
+| transfer | info setSpeedLimitsMode speedLimitsMode |
 
-需要在 qB 上管理网站 Cookie、轮换或删除 API 密钥、发送测试邮件、关闭服务或安装搜索插件时，请暂时切回原生 WebUI。qBreeze 也有基线之外的操作，包括显示 Web API 版本、修改任务注释、替换全部标签、分别修改保存和未完成目录、设置 RSS 刷新间隔。
+这些接口用于读取最新默认保存目录、查看运行时间和网络状态、显示版本、设置 RSS 刷新间隔、跟踪搜索进度、按默认设置直接添加结果、核对删除目标和标签、查看分片哈希、编辑注释、设置路径、管理单个 SSL 种子证书和确认备用限速模式。旧版 qB 不支持直接指定限速模式时，才在核对状态后使用切换接口。
 
 ## 复核
 
@@ -53,11 +67,12 @@ node scripts/audit.mjs
 node scripts/audit.mjs /path/to/qBittorrent
 ```
 
-脚本核对本表、应用源文件和可选的上游源码。原生页面有 92 个直接写出的路径，另计 [队列优先级 4 个](https://github.com/qbittorrent/qBittorrent/blob/release-5.2.3/src/webui/www/private/scripts/mocha-init.js) 和 [全局及任务限速 8 个](https://github.com/qbittorrent/qBittorrent/blob/release-5.2.3/src/webui/www/private/speedlimit.html)。重复调用只计一次。静态扫描无法证明服务器执行成功。
+不传参数时脚本检查本表、重复项和应用源码引用。传入上游源码后，脚本还会独立比对原生页面与服务端各控制器的 Action 声明及定义。原生页面有 92 个直接写出的路径，另计 [队列优先级 4 个](https://github.com/qbittorrent/qBittorrent/blob/release-5.2.3/src/webui/www/private/scripts/mocha-init.js) 和 [全局及任务限速 8 个](https://github.com/qbittorrent/qBittorrent/blob/release-5.2.3/src/webui/www/private/speedlimit.html)。重复调用只计一次。静态扫描无法证明服务器执行成功。
 
 ## 验证范围
 
 - `npm test` 覆盖增量同步、过滤和排序、标题压缩、文件树、请求编码、偏好差异、缓存边界和覆盖清单。
-- `npm run test:e2e` 使用合成数据在 Chrome 和 WebKit 中测试列表、触摸操作、设置和任务流程。不会访问真实 qB 实例。
-- 集成验收使用隔离的 qBittorrent 5.2.3 和临时文件，验证登录和会话过期、添加和导出、优先级、任务与目录变更、保留或删除数据、标签分类、限速、队列、设置冲突、RSS 管理、制种和离线回退。
-- 断网环境无法验证第三方搜索服务、真实站点响应和对等用户传输。WebKit 桌面运行环境可验证引擎兼容性，仍需在实体 iPhone 上确认外观、键盘与系统集成。
+- `npm run test:e2e` 使用合成数据在 Chrome 和 WebKit 中测试列表、横滑分栏、分层返回、设置分组、拖动排序、键盘与触控选项、站点简称优先级和任务流程。不会访问真实 qB 实例。
+- 0.2.0 的集成验收使用隔离的 qBittorrent 5.2.3 和临时文件。按浏览器从构建产物实际发出的请求去重，仅计入 qB 返回 2xx 的路径。测试准备、清理和脚本查询单独执行，不计入浏览器覆盖。关闭服务安排在最后，仅对临时实例执行。
+- 功能验证包括登录和会话过期、添加和导出、优先级、任务与目录变更、删除时保留或移除文件、标签分类、限速、队列、设置冲突、RSS 管理、制种及离线回退。另用临时凭据验证 Cookie、API 密钥、修改密码和 SSL 证书，使用本机邮件接收器与离线搜索插件。备用限速的旧版分支通过模拟 404 触发，封禁操作使用测试地址。
+- 一条路径返回成功不能代表所有参数组合都正确。未逐项写入全部偏好，也未验证第三方搜索服务、外部邮件投递、真实站点响应和对等用户传输。WebKit 测试仍需配合实体 iPhone 确认键盘和系统集成。

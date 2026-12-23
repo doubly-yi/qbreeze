@@ -3,22 +3,40 @@ import { ref } from 'vue'
 import { Folder, FolderOpen, ArrowUp, X, File } from '@lucide/vue'
 import { api, errorText } from './api.ts'
 import { prefs } from './store.ts'
-const props = defineProps<{ label: string; placeholder?: string; files?: boolean; disabled?: boolean }>()
+import { useSubpage } from './navigation.ts'
+import LineField from './LineField.vue'
+const props = defineProps<{
+  label: string
+  placeholder?: string
+  files?: boolean
+  disabled?: boolean
+  fileSuffix?: string
+}>()
 const path = defineModel<string>({ required: true })
 const at = ref(''),
   entries = ref<{ name: string; type: string }[]>([]),
   loading = ref(false),
   error = ref('')
+useSubpage(
+  () => (at.value && !props.disabled ? '浏览服务器目录' : ''),
+  () => {
+    at.value = ''
+  },
+)
 function base(p: string) {
   return p.replace(/[\\/]+$/, '')
 }
-async function browse(dir: string) {
+async function browse(dir = '') {
   if (loading.value) return
   loading.value = true
   error.value = ''
-  at.value = dir
   entries.value = []
   try {
+    if (!dir) {
+      const current = await api.get<string>('app/defaultSavePath')
+      dir = (typeof current === 'string' && current) || prefs.value.save_path || '/'
+    }
+    at.value = dir
     const result = await api.get<any[]>('app/getDirectoryContent', {
       dirPath: dir,
       mode: props.files ? 'all' : 'dirs',
@@ -26,8 +44,10 @@ async function browse(dir: string) {
     })
     entries.value = result
       .map((x) => (typeof x === 'string' ? { name: x.split('/').pop(), type: 'dir' } : x))
+      .filter((x) => !props.fileSuffix || x.type === 'dir' || x.name.toLowerCase().endsWith(props.fileSuffix))
       .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))
   } catch (e) {
+    at.value = dir || prefs.value.save_path || '/'
     error.value = errorText(e)
   } finally {
     loading.value = false
@@ -50,7 +70,7 @@ function parent() {
   <div class="form-field">
     <span>{{ label }}</span>
     <div class="flex">
-      <input
+      <LineField
         v-model="path"
         :aria-label="label"
         class="control"
@@ -64,17 +84,19 @@ function parent() {
         class="outline"
         style="padding: 0 11px"
         aria-label="浏览服务器目录"
-        @click="at ? (at = '') : browse(path || prefs.save_path || '/')"
-        :disabled="disabled"
+        @click="at ? (at = '') : browse(props.fileSuffix ? '' : path)"
+        :disabled="disabled || loading"
       >
         <FolderOpen :size="18" />
       </button>
     </div>
-    <div v-if="at && !disabled" class="path-picker">
+    <div v-if="at && !disabled" class="path-picker" data-inline-page>
       <div class="flex">
         <button type="button" class="mini" @click="parent" aria-label="上级目录"><ArrowUp :size="16" /></button>
         <span class="grow wrap">{{ at }}</span>
+        <button type="button" class="text-link" :disabled="loading" @click="browse()">默认目录</button>
         <button
+          v-if="!fileSuffix"
           type="button"
           class="text-link"
           :disabled="!!error || loading"

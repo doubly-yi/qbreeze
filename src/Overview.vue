@@ -2,8 +2,8 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, RefreshCw, HardDrive } from '@lucide/vue'
 import { db, all, rows, bytes, rate, ui, number, run, refresh } from './store.ts'
-import { api } from './api.ts'
-import { fraction } from './model.ts'
+import { api, ApiError, errorText } from './api.ts'
+import { fraction, date, duration } from './model.ts'
 const s = computed(() => db.value.server)
 const connection: Record<string, string> = {
   connected: '已连接',
@@ -26,9 +26,52 @@ const stats = computed(() => [
 ])
 // Unlike torrent progress, qB reports cache statistics as percentages, e.g. "82.60".
 const cacheStat = (n: unknown) => (Number(n) >= 0 ? Number(n) + '%' : '—')
+const networkOpen = ref(false),
+  statsLoading = ref(false),
+  snapshotError = ref('')
+const snapshot = ref<{ started: number; count: number; v4?: string; v6?: string } | null>(null)
+async function readStatus() {
+  if (!networkOpen.value || statsLoading.value) return
+  statsLoading.value = true
+  snapshotError.value = ''
+  try {
+    const [proc, count, transfer] = await Promise.all([
+      api.get<{ launch_time: number }>('app/processInfo'),
+      api.get<string>('torrents/count'),
+      api.get('transfer/info'),
+    ])
+    if (!Number.isFinite(proc?.launch_time) || !/^\d+$/.test(count)) throw new Error('无法确认服务状态')
+    snapshot.value = {
+      started: proc.launch_time,
+      count: Number(count),
+      v4: transfer.last_external_address_v4,
+      v6: transfer.last_external_address_v6,
+    }
+  } catch (e) {
+    snapshot.value = null
+    snapshotError.value = errorText(e)
+  } finally {
+    statsLoading.value = false
+  }
+}
+function expand(e: Event) {
+  networkOpen.value = (e.currentTarget as HTMLDetailsElement).open
+  if (networkOpen.value) void readStatus()
+}
+function refreshDetails() {
+  void refresh(true)
+  void readStatus()
+}
 const extra = computed(() => [
-  ['IPv4', s.value.last_external_address_v4],
-  ['IPv6', s.value.last_external_address_v6],
+  ...(snapshot.value
+    ? [
+        ['启动时间', date(snapshot.value.started)],
+        ['运行时长', duration(Math.max(0, Math.floor(Date.now() / 1000) - snapshot.value.started))],
+        ['服务端任务数', number(snapshot.value.count)],
+      ]
+    : []),
+  ['IPv4', snapshot.value?.v4 ?? s.value.last_external_address_v4],
+  ['IPv6', snapshot.value?.v6 ?? s.value.last_external_address_v6],
   ['排队写入', bytes(s.value.total_queued_size)],
   ['缓冲区大小', bytes(s.value.total_buffers_size)],
   ['排队 I/O', s.value.queued_io_jobs],
@@ -72,7 +115,27 @@ async function apply() {
   if (ok) initial.value = { ...limits }
 }
 async function toggle() {
-  if (await run(() => api.post('transfer/toggleSpeedLimitsMode'), '已切换限速模式', false, false)) {
+  const desired = mode.value ? '0' : '1'
+  if (
+    await run(
+      async () => {
+        try {
+          await api.post('transfer/setSpeedLimitsMode', { mode: desired })
+        } catch (e) {
+          // Older versions expose only the toggle. A timeout may have already applied the change.
+          if (!(e instanceof ApiError) || ![404, 405].includes(e.status)) throw e
+          const before = await api.get<string>('transfer/speedLimitsMode')
+          if (before !== '0' && before !== '1') throw new Error('不能确认当前限速模式')
+          if (before !== desired) await api.post('transfer/toggleSpeedLimitsMode')
+        }
+        if ((await api.get('transfer/speedLimitsMode')) !== desired)
+          throw new Error('限速模式尚未切换，请核对计划设置')
+      },
+      '已切换限速模式',
+      false,
+      false,
+    )
+  ) {
     mode.value = !!s.value.use_alt_speed_limits
     limits.dl = lim(s.value.dl_rate_limit)
     limits.up = lim(s.value.up_rate_limit)
@@ -137,15 +200,17 @@ async function toggle() {
       </div>
     </form>
     <div class="section-label">
-      传输与连接<span class="grow" /><button class="mini" aria-label="刷新" @click="refresh(true)">
+      传输与连接<span class="grow" /><button class="mini" aria-label="刷新" @click="refreshDetails">
         <RefreshCw :size="15" />
       </button>
     </div>
     <div v-for="[k, v] in stats" :key="k" class="kv">
       <span>{{ k }}</span><strong>{{ v ?? '—' }}</strong>
     </div>
-    <details>
+    <details @toggle="expand">
       <summary>网络与缓存</summary>
+      <p class="explain" v-if="statsLoading">正在读取服务状态…</p>
+      <p class="explain" v-else-if="snapshotError">{{ snapshotError }}</p>
       <div v-for="[k, v] in extra" :key="k" class="kv">
         <span>{{ k }}</span><strong>{{ v === '' ? '—' : (v ?? '—') }}</strong>
       </div>

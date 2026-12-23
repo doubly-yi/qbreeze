@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { syncWorker } from '../src/worker.ts'
 
 test('iOS install has local standalone metadata, icons in real PNG sizes, and a relative scope', () => {
   const html = readFileSync('index.html', 'utf8')
@@ -70,6 +71,7 @@ test('service worker never intercepts API, foreign URLs, query strings or mutati
   for (const path of [
     'api/v2/sync/maindata',
     'api/v2/torrents/export?hash=x',
+    'trackers.json',
     './?magnet=a',
     'other',
     'https://other.test/nested/assets/app.js',
@@ -82,4 +84,37 @@ test('service worker never intercepts API, foreign URLs, query strings or mutati
   assert.equal(await (await ask('./', 'GET', 'navigate'))?.text(), 'live')
   online = false
   assert.equal(await (await ask('./', 'GET', 'navigate'))?.text(), 'offline')
+})
+
+test('an authenticated launch checks an existing worker, leaving other scopes and pending installs alone', async () => {
+  const root = 'https://example.test/qb/'
+  const calls: string[] = []
+  const current = {
+    scope: root,
+    active: { scriptURL: root + 'sw.js' },
+    update: async () => calls.push('update'),
+  }
+  let registration: unknown
+  const workers = {
+    getRegistration: async () => registration,
+    register: async (url: string, options: RegistrationOptions) => {
+      assert.equal(new URL(url, root).href, root + 'sw.js')
+      assert.equal(new URL(options.scope!, root).href, root)
+      assert.equal(options.updateViaCache, 'none')
+      calls.push('register')
+    },
+  } as unknown as ServiceWorkerContainer
+
+  for (const existing of [
+    undefined,
+    { ...current, scope: 'https://example.test/' },
+    { ...current, active: { scriptURL: root + 'other.js' } },
+    current,
+    { ...current, installing: {} },
+    { ...current, waiting: {} },
+  ]) {
+    registration = existing
+    await syncWorker(workers, root + 'index.html')
+  }
+  assert.deepEqual(calls, ['register', 'register', 'register', 'update'])
 })

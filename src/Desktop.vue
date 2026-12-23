@@ -11,6 +11,7 @@ import {
   Globe,
   ChevronRight,
   ChartNoAxesColumn,
+  LayoutGrid,
   Settings,
   Columns3,
   Plus,
@@ -150,7 +151,8 @@ function showMenu(hash: string) {
       </div>
       <div class="pc-tools">
         <button class="side-row" @click="open('global')"><ChartNoAxesColumn :size="16" />全局概览</button>
-        <button class="side-row" @click="open('more')"><Settings :size="16" />偏好与更多</button>
+        <button class="side-row" @click="open('tools')"><LayoutGrid :size="16" />工具</button>
+        <button class="side-row" @click="open('settings')"><Settings :size="16" />设置</button>
       </div>
     </aside>
     <main class="pc-main">

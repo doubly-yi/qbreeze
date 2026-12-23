@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as m from '../src/settings.ts'
-test('typed preferences map over 90% of the 223 qB 5.2.3 keys and exclude secret and command output', () => {
-  const editable = m.settings.filter((setting) => !setting.readonly)
+test('standard preferences exclude secret and command output', () => {
+  const editable = m.settings.filter((setting) => setting.regular)
   assert.ok(editable.length >= 201)
   assert.equal(new Set(m.settings.map((s) => s.key)).size, m.settings.length)
   for (const f of m.settings) assert.ok(f.label && f.group)

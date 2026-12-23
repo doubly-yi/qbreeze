@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { SearchX, Inbox } from '@lucide/vue'
-import { rows, ui, all, clearFilter, toggleSelect, openAdd } from './store.ts'
+import { rows, ui, all, clearFilter, toggleSelect, openAdd, filter, mobile } from './store.ts'
+import { vShift } from './motion.ts'
 const p = defineProps<{ height: number; headerHeight?: number }>()
 const list = ref<HTMLElement>(),
   top = ref(0),
@@ -45,7 +46,13 @@ function selectViewport() {
 defineExpose({ selectViewport })
 </script>
 <template>
-  <div ref="list" class="scroller" @scroll.passive="scrolled" aria-label="任务列表">
+  <div
+    ref="list"
+    class="scroller"
+    v-shift="mobile ? ['all', 'down', 'seed', 'stopped'].indexOf(filter.state) : 0"
+    @scroll.passive="scrolled"
+    aria-label="任务列表"
+  >
     <slot name="header" />
     <div
       v-if="rows.length"

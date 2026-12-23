@@ -1,4 +1,5 @@
-import { computed, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
+import { closeChoice } from './choice.ts'
+import { computed, onScopeDispose, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
 import {
   alias,
   bucket,
@@ -10,12 +11,15 @@ import {
   rangeIds,
   size,
   speed,
+  type Aliases,
   type Snapshot,
   type Torrent,
 } from './model.ts'
 import { api, ApiError, errorText, hashes, type Params, type QSettings } from './api.ts'
 import { format } from './columns.ts'
-import { readDisplay } from './display.ts'
+import { configuredName, readDisplay } from './display.ts'
+import { publicPrefs } from './admin.ts'
+import { currentFrame, frames, pushFrame, subpage } from './navigation.ts'
 
 export const db = shallowRef(emptyData())
 export const prefs = shallowRef<QSettings>({})
@@ -35,6 +39,7 @@ function readOptions() {
   }
 }
 export const options = reactive(readOptions())
+export const themeLabels: Record<string, string> = { auto: '跟随系统', light: '浅色', dark: '深色' }
 filter.sort = options.sort
 filter.desc = options.desc
 watch(
@@ -66,7 +71,7 @@ export type Panel =
   | 'labels'
   | 'categories'
   | 'paths'
-  | 'more'
+  | 'tools'
   | 'columns'
   | 'global'
   | 'actions'
@@ -85,8 +90,9 @@ export type Panel =
   | 'about'
   | 'trackers'
   | 'appearance'
+  | 'certificate'
 export const ui = reactive({
-  session: 'loading' as 'loading' | 'login' | 'ready' | 'offline',
+  session: 'loading' as 'loading' | 'login' | 'ready' | 'offline' | 'stopped',
   version: '',
   apiVersion: '',
   problem: '',
@@ -112,7 +118,31 @@ export const ui = reactive({
   noticeTask: '',
 })
 export const all = computed(() => Array.from(db.value.torrents.values()))
-export const rows = computed(() => filtered(all.value, filter, options.aliases))
+// Keep the installed configuration separate from the user's local overrides and backups.
+const siteDefaults = shallowRef<Aliases>({})
+async function loadSiteDefaults() {
+  try {
+    const response = await fetch('./trackers.json', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'error',
+    })
+    if (response.ok) siteDefaults.value = readDisplay({ aliases: await response.json() }).aliases
+  } catch {
+    // A server without the optional file still supports manual names.
+  }
+}
+export const defaultSite = (host: string) => configuredName(host, siteDefaults.value)
+const siteNames = computed(() => {
+  const result: Aliases = { ...options.aliases }
+  for (const [host] of facets.value.sites) {
+    if (Object.hasOwn(result, host)) continue
+    const label = defaultSite(host)
+    if (label) result[host] = label
+  }
+  return result
+})
+export const rows = computed(() => filtered(all.value, filter, siteNames.value))
 export const detail = computed(() => db.value.torrents.get(ui.detail))
 export const target = computed(() =>
   ui.actionIds.map((h) => db.value.torrents.get(h)).filter((t): t is Torrent => !!t),
@@ -130,8 +160,8 @@ export const facets = computed(() => ({
 }))
 export const bytes = (n: number) => size(n, options.binary)
 export const rate = (n: number) => speed(n, options.binary)
-export const cell = (t: Torrent, k: string) => format(t, k, options.binary, options.aliases)
-export const site = (s: string) => alias(s, options.aliases)
+export const cell = (t: Torrent, k: string) => format(t, k, options.binary, siteNames.value)
+export const site = (s: string) => alias(s, siteNames.value)
 export const number = (n: number) => n.toLocaleString('en-US')
 export const facetsNames = { sites: '站点', labels: '标签', categories: '分类', paths: '路径' }
 export type Facet = keyof typeof facetsNames
@@ -150,7 +180,7 @@ export function toggleValue(arr: string[], v: string) {
 }
 export function chooseFacet(k: Facet, v: string) {
   filter[k] = filter[k].length === 1 && filter[k][0] === v ? [] : [v]
-  closePanel()
+  closePanel(true)
 }
 export function sortBy(k: string) {
   if (filter.sort === k) filter.desc = !filter.desc
@@ -236,7 +266,9 @@ export function answer(value: boolean) {
   ui.confirm = ''
 }
 export function open(panel: Panel, ids?: string[], command = '') {
+  if (ui.panel === panel || ui.confirm) return
   if (ids) ui.actionIds = [...new Set(ids)]
+  pushFrame(panel, ui.actionIds, command)
   ui.command = command
   ui.error = ''
   ui.panel = panel
@@ -248,27 +280,53 @@ export function openAdd(url = '', files: File[] = [], plugin = '') {
   ui.downloader = plugin
   open('add')
 }
-let unsaved: (() => boolean) | null = null
-export function protectChanges(guard: (() => boolean) | null) {
-  unsaved = guard
+// An open child must neither trigger nor replace its parent's draft guard.
+const unsaved = new Map<number, () => boolean>()
+export function protectChanges(guard: () => boolean) {
+  const id = currentFrame.value?.id
+  if (id === undefined) return
+  unsaved.set(id, guard)
+  onScopeDispose(() => unsaved.delete(id))
 }
-export function closePanel(force: boolean | Event = false) {
-  if (ui.saving) return
-  if (force !== true && unsaved?.()) {
-    void ask('放弃还没有保存的更改？', true).then((yes) => {
-      if (yes) closePanel(true)
-    })
-    return
-  }
-  ui.panel = null
+function leavePanel(complete: boolean) {
+  if (complete) frames.length = 0
+  else frames.pop()
+  const parent = currentFrame.value
+  ui.panel = parent?.name ?? null
+  ui.actionIds = parent?.ids ?? []
+  ui.command = parent?.command ?? ''
   ui.error = ''
   ui.addUrl = ''
   ui.addFiles = []
   ui.downloader = ''
 }
+// Only a completed operation or session change clears the whole stack.
+export function closePanel(force: boolean | Event = false) {
+  if (ui.saving) return
+  if (force === true) return leavePanel(true)
+  if (ui.confirm) return answer(false)
+  if (subpage.value) {
+    ui.error = ''
+    subpage.value.back()
+    return
+  }
+  if (!ui.panel) {
+    ui.detail = ''
+    return
+  }
+  const owner = currentFrame.value
+  if (owner && unsaved.get(owner.id)?.()) {
+    void ask('放弃还没有保存的更改？', true).then((yes) => {
+      if (yes && currentFrame.value === owner) leavePanel(false)
+    })
+    return
+  }
+  leavePanel(false)
+}
 export function dismiss() {
+  if (closeChoice()) return
   if (ui.confirm) answer(false)
-  else if (ui.panel) closePanel()
+  else if (ui.panel || subpage.value) closePanel()
   else if (ui.selecting) cancelSelect()
   else if (ui.detail) ui.detail = ''
   else if (ui.searching || filter.text) {
@@ -279,7 +337,7 @@ export function dismiss() {
 let timer: ReturnType<typeof setTimeout>
 let generation = 0
 let active: Promise<void> | undefined
-function forget() {
+function forget(next: 'login' | 'stopped' = 'login') {
   generation++
   clearTimeout(notification)
   ui.notice = ''
@@ -295,7 +353,7 @@ function forget() {
   closePanel(true)
   ui.detail = ''
   ui.problem = ''
-  ui.session = 'login'
+  ui.session = next
 }
 export function report(e: unknown) {
   if (e instanceof ApiError && ui.session === 'ready') {
@@ -313,7 +371,7 @@ export function report(e: unknown) {
 export async function preferences() {
   const id = generation
   const settings = await api.get<QSettings>('app/preferences')
-  if (id === generation) prefs.value = settings
+  if (id === generation) prefs.value = publicPrefs(settings)
   return settings
 }
 async function poll(id: number) {
@@ -323,6 +381,7 @@ async function poll(id: number) {
     if (id !== generation) return
     if (typeof snap?.rid !== 'number') throw new Error('无法识别 qB 的响应')
     if (first) {
+      void loadSiteDefaults()
       const [v, version] = await Promise.all([
         api.get<string>('app/version'),
         api.get<string>('app/webapiVersion'),
@@ -356,10 +415,14 @@ async function poll(id: number) {
     }
   }
 }
+function canPoll() {
+  return ui.session !== 'login' && ui.session !== 'stopped'
+}
 export async function refresh(force = false): Promise<void> {
+  if (!canPoll()) return
   if (active) {
     await active
-    if (!force || ui.session === 'login') return
+    if (!force || !canPoll()) return
     if (active) return active
   }
   clearTimeout(timer)
@@ -382,6 +445,39 @@ export async function logout() {
   } catch (e) {
     report(e)
   }
+}
+export async function shutdown() {
+  if (ui.saving || ui.session !== 'ready') return
+  const id = generation
+  if (
+    !(await ask(
+      '关闭服务器上的 qBittorrent？所有任务都会停止，其他客户端也会断开。需要在服务器上重新启动 qB 才能恢复。',
+      true,
+    ))
+  )
+    return
+  if (id !== generation || ui.saving) return
+  ui.saving = true
+  ui.error = ''
+  try {
+    // A successful shutdown must not be followed by the normal mutation's refresh.
+    await api.post('app/shutdown')
+    if (id === generation) {
+      forget('stopped')
+      ui.problem = '已请求关闭 qBittorrent。服务启动后可重新连接。'
+    }
+  } catch (e) {
+    if (id === generation) report(e)
+  } finally {
+    if (id === generation) ui.saving = false
+  }
+}
+export function reconnect() {
+  if (ui.session === 'stopped') {
+    ui.problem = ''
+    ui.session = 'loading'
+  }
+  return refresh(true)
 }
 /** Mutations run once. A timeout is ambiguous, so never automatically replay one. */
 export async function run(work: () => Promise<unknown>, message = '操作已提交', close = true, clear = true) {
@@ -428,12 +524,12 @@ export function connect() {
   void refresh()
   document.addEventListener('visibilitychange', () => {
     clearTimeout(timer)
-    if (!document.hidden && ui.session !== 'login') void refresh(true)
+    if (!document.hidden && canPoll()) void refresh(true)
   })
   window.addEventListener('online', () => {
-    if (ui.session !== 'login') void refresh(true)
+    if (canPoll()) void refresh(true)
   })
   window.addEventListener('pageshow', (e) => {
-    if (e.persisted && ui.session !== 'login') void refresh(true)
+    if (e.persisted && canPoll()) void refresh(true)
   })
 }

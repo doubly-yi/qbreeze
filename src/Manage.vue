@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
 import { ref, computed } from 'vue'
 import { Pencil, Plus, Trash2, Folder, Tag } from '@lucide/vue'
 import { api } from './api.ts'
 import { ui, db, ask, run, facets, chooseFacet } from './store.ts'
 import PathInput from './PathInput.vue'
+import { useSubpage } from './navigation.ts'
+import { vShift } from './motion.ts'
 
 const labels = ref(ui.command === 'labels'),
   q = ref(''),
@@ -14,6 +17,12 @@ const editing = ref(false),
   savePath = ref(''),
   useDownload = ref('default'),
   downloadPath = ref('')
+useSubpage(
+  () => (editing.value ? (creating.value ? '新建分类' : '修改分类') : ''),
+  () => {
+    editing.value = false
+  },
+)
 const items = computed(() => {
   const names = labels.value ? [...db.value.tags] : [...db.value.categories.keys()]
   const counts = new Map(labels.value ? facets.value.labels : facets.value.categories)
@@ -56,7 +65,8 @@ async function save() {
     editing.value = false
 }
 async function remove(name: string, n: number) {
-  const kind = labels.value ? '标签' : '分类'
+  const tag = labels.value
+  const kind = tag ? '标签' : '分类'
   if (
     !(await ask(
       `删除${kind}「${name}」？当前有 ${n} 项任务使用它。` +
@@ -66,14 +76,17 @@ async function remove(name: string, n: number) {
   )
     return
   await run(
-    () =>
-      labels.value
-        ? api.post('torrents/deleteTags', { tags: name })
-        : api.post('torrents/removeCategories', { categories: name }),
+    () => (tag ? changeTags([name], false) : api.post('torrents/removeCategories', { categories: name })),
     '已移除' + kind,
     false,
     false,
   )
+}
+async function changeTags(names: string[], create: boolean) {
+  await api.post(create ? 'torrents/createTags' : 'torrents/deleteTags', { tags: names.join(',') })
+  const current = await api.get<string[]>('torrents/tags')
+  if (!Array.isArray(current) || names.some((t) => current.includes(t) !== create))
+    throw new Error('标签列表与预期不一致，请核对后再试')
 }
 async function newTags() {
   const tags = [
@@ -83,9 +96,8 @@ async function newTags() {
         .map((t) => t.trim())
         .filter(Boolean),
     ),
-  ].join(',')
-  if (tags && (await run(() => api.post('torrents/createTags', { tags }), '已创建标签', false, false)))
-    input.value = ''
+  ]
+  if (tags.length && (await run(() => changeTags(tags, true), '已创建标签', false, false))) input.value = ''
 }
 </script>
 <template>
@@ -102,11 +114,14 @@ async function newTags() {
       <PathInput label="分类保存路径" v-model="savePath" placeholder="留空使用默认规则" />
       <label class="form-field"
         >未完成下载目录
-        <select v-model="useDownload" class="control">
-          <option value="default">沿用默认</option>
-          <option value="disabled">不启用</option>
-          <option value="enabled">指定目录</option>
-        </select>
+        <Choice
+          v-model="useDownload"
+          :items="[
+            ['default', '沿用默认'],
+            ['disabled', '不启用'],
+            ['enabled', '指定目录'],
+          ]"
+        />
       </label>
       <PathInput label="分类下载目录" v-model="downloadPath" v-if="useDownload === 'enabled'" />
     </div>
@@ -142,7 +157,7 @@ async function newTags() {
         </button>
       </div>
     </div>
-    <div class="panel-main">
+    <div class="panel-main" v-shift="Number(labels)">
       <input class="control" type="search" v-model="q" :placeholder="labels ? '搜索标签' : '搜索分类'" />
       <div v-if="!items.length" class="note">暂无匹配项</div>
       <div class="facet-line" v-for="{ name, count } in items" :key="name">
@@ -167,6 +182,7 @@ async function newTags() {
           placeholder="新标签，逗号分隔"
           aria-label="新标签"
           v-model="input"
+          :disabled="ui.saving"
           @keydown.enter="!$event.isComposing && $event.keyCode !== 229 && newTags()"
         />
         <button class="primary" style="flex: none" @click="newTags" :disabled="ui.saving || !input.trim()">

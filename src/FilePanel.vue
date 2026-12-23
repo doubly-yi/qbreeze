@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
+import { numericItems } from './choice.ts'
 import { ref, computed, shallowRef, watch } from 'vue'
 import { ArrowUp, Folder, File, Pencil, Search, Check } from '@lucide/vue'
 import { api, errorText } from './api.ts'
@@ -7,6 +9,8 @@ import { entries, renamePath, type RawFile, type FileItem } from './fileTree.ts'
 import { priorityOptions } from './columns.ts'
 import { percent, fraction } from './model.ts'
 import { usePoll } from './poll.ts'
+import { useSubpage } from './navigation.ts'
+import LineField from './LineField.vue'
 const p = defineProps<{ hash: string }>()
 const raw = shallowRef<RawFile[]>([])
 const dir = ref(''),
@@ -19,6 +23,13 @@ const edit = ref<FileItem>(),
   newName = ref(''),
   renameError = ref('')
 watch([edit, newName], () => (renameError.value = ''))
+useSubpage(
+  () => (edit.value ? '重命名' : ''),
+  () => {
+    edit.value = undefined
+  },
+  0,
+)
 const { error, pending, reload } = usePoll(async () => {
   raw.value = await api.get('torrents/files', { hash: p.hash })
 }, 7000)
@@ -123,7 +134,7 @@ async function rename() {
       <form class="stack" @submit.prevent="rename">
         <label class="form-field"
           >{{ edit.folder ? '目录名称' : '文件名称'
-          }}<input v-model="newName" class="control" :disabled="ui.saving" required
+          }}<LineField v-model="newName" :disabled="ui.saving" required
         /></label>
         <p v-if="renameError" role="alert" class="alert">{{ renameError }}</p>
         <div class="pair">
@@ -151,11 +162,9 @@ async function rename() {
           {{ ids.length && ids.every((id) => selected.has(id)) ? '取消全选' : '全选' }} {{ ids.length }}
         </button>
       </div>
-      <div class="flex" v-if="selected.size">
+      <div class="flex file-priority" v-if="selected.size">
         <span class="explain" style="flex: none">已选 {{ selected.size }}</span>
-        <select class="control" aria-label="文件优先级" v-model.number="prio">
-          <option v-for="(label, k) in priorityOptions" :key="k" :value="k">{{ label }}</option>
-        </select>
+        <Choice aria-label="文件优先级" v-model="prio" :items="numericItems(priorityOptions)" />
         <button class="primary" :disabled="ui.saving" @click="savePriority"><Check :size="15" />应用</button>
       </div>
       <div v-if="error" class="alert">{{ error }}</div>
