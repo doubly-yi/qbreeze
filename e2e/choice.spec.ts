@@ -182,3 +182,43 @@ test.describe('触控菜单', () => {
     await expect(sort).toHaveText(text)
   })
 })
+
+for (const width of [320, 1440]) {
+  test.describe(`用户排序 · ${width}px`, () => {
+    const phone = width === 320
+    test.use({ viewport: { width, height: phone ? 568 : 900 }, isMobile: phone, hasTouch: phone })
+    test('不同字数的排序选项都单行显示，与查找框等高，切换不挤动布局', async ({ page }) => {
+      await mock(page)
+      await page.goto('/')
+      await page
+        .locator(phone ? '.task' : '.drow')
+        .first()
+        .click()
+      await button(page, '用户').click()
+      const sort = box(page, '用户排序')
+      const search = page.getByPlaceholder('查找用户')
+      await expect(sort).toHaveText('上传速度')
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))))
+      const input = (await search.boundingBox())!
+      const initial = (await sort.boundingBox())!
+      for (const label of ['进度', '已上传', '已下载', '下载速度', '上传速度']) {
+        await sort.click()
+        await option(page, label).click()
+        await expect(sort).toHaveText(label)
+        const field = (await sort.boundingBox())!
+        const text = await sort.locator('span').evaluate((el) => ({
+          height: el.getBoundingClientRect().height,
+          line: parseFloat(getComputedStyle(el).lineHeight),
+          clipped: el.scrollWidth > el.clientWidth + 1,
+        }))
+        expect(text.clipped, label).toBe(false)
+        expect(text.height, label).toBeLessThanOrEqual(text.line + 1)
+        expect(Math.abs(field.height - input.height), label).toBeLessThanOrEqual(1)
+        expect(Math.abs(field.y - input.y), label).toBeLessThanOrEqual(1)
+        expect(field, label).toEqual(initial)
+        expect(field.x, label).toBeGreaterThan(input.x + input.width)
+        expect(field.x + field.width, label).toBeLessThanOrEqual(width)
+      }
+    })
+  })
+}

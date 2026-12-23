@@ -82,7 +82,7 @@ async function ban(id: string) {
         <button class="text-link" @click="adding = true"><Plus :size="16" />添加用户</button>
       </div>
       <div class="flex">
-        <input class="control" type="search" v-model="query" placeholder="查找用户" />
+        <input class="control grow" type="search" v-model="query" placeholder="查找用户" />
         <Choice
           v-model="order"
           aria-label="用户排序"
