@@ -1,7 +1,17 @@
 import { recordSpeeds, resetSpeeds, breakSpeeds } from './speeds.ts'
 import { createFileDraft } from './filePlan.ts'
 import { closeChoice } from './choice.ts'
-import { computed, onScopeDispose, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
+import {
+  computed,
+  nextTick,
+  onScopeDispose,
+  reactive,
+  ref,
+  shallowRef,
+  triggerRef,
+  watch,
+  watchEffect,
+} from 'vue'
 import {
   alias,
   bucket,
@@ -241,6 +251,7 @@ async function changeDetail(hash: string, before?: () => void) {
   const current = ui.detail
   if (ui.fileDirty && current !== hash) {
     if (!(await ask('放弃尚未应用的文件选择和优先级更改？', true))) return
+    await nextTick()
     if (current !== ui.detail || ui.saving || ui.session !== 'ready') return
   }
   if (hash && !db.value.torrents.has(hash)) return toast('任务已不在列表中')
@@ -253,7 +264,7 @@ export function closeDetail(before?: () => void) {
 export function inspect(t: Torrent) {
   if (ui.selecting && mobile.value) toggleSelect(t.hash)
   else if (ui.peek) ui.peek = ''
-  else void changeDetail(ui.detail === t.hash ? '' : t.hash)
+  else return changeDetail(ui.detail === t.hash ? '' : t.hash)
 }
 watch(filter, () => {
   cancelSelect()

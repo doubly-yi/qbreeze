@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onBeforeUnmount, onMounted, watch, nextTick } from 'vue'
+import { ref, onBeforeUnmount, onMounted, watch } from 'vue'
 import {
   ui,
   connect,
@@ -34,14 +34,25 @@ const username = ref(''),
   submitting = ref(false),
   dragging = ref(false)
 const confirmCancel = ref<HTMLButtonElement>()
+let confirmTrigger: HTMLElement | null = null
 watch(
   () => ui.confirm,
-  async (msg) => {
+  (msg) => {
+    if (msg) confirmTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  },
+)
+watch(
+  () => ui.confirm,
+  (msg) => {
     if (msg) {
-      await nextTick()
-      confirmCancel.value?.focus()
+      confirmCancel.value?.focus({ preventScroll: true })
+    } else {
+      const trigger = confirmTrigger
+      confirmTrigger = null
+      if (trigger?.isConnected && !trigger.closest('[inert],[hidden]')) trigger.focus({ preventScroll: true })
     }
   },
+  { flush: 'post' },
 )
 async function submit() {
   submitting.value = true
