@@ -16,7 +16,7 @@ import {
 } from '@lucide/vue'
 import { api, type QSettings } from './api.ts'
 import { hostOf } from './model.ts'
-import { ui, prefs, db, ask, run, report, open, openAdd } from './store.ts'
+import { ui, prefs, db, ask, run, report, open, openAdd, protectChanges } from './store.ts'
 import TagInput from './TagInput.vue'
 import PathInput from './PathInput.vue'
 
@@ -62,6 +62,15 @@ const rule = ref<QSettings>({}),
   ruleName = ref(''),
   matches = ref<string[]>([]),
   matching = ref(false)
+function draft() {
+  if (mode.value === 'rule') return JSON.stringify([ruleName.value, rule.value])
+  if (mode.value === 'new' || mode.value === 'edit')
+    return JSON.stringify([kind.value, path.value, url.value, interval.value])
+  return ''
+}
+let initial = ''
+const changed = () => draft() !== initial
+protectChanges(changed)
 function flatten(data: QSettings, root = '', level = 0): Feed[] {
   if (level > 40) return []
   const rows: Feed[] = []
@@ -106,6 +115,7 @@ function edit(f?: Feed) {
   url.value = f?.url || ''
   interval.value = ''
   mode.value = f ? 'edit' : 'new'
+  initial = draft()
 }
 useSubpage(
   () => (mode.value === 'articles' || (mode.value === 'edit' && fromArticle.value) ? '订阅文章' : ''),
@@ -120,12 +130,17 @@ useSubpage(
         : mode.value === 'edit'
           ? '编辑订阅'
           : '',
-  back,
+  cancelEdit,
 )
+async function cancelEdit() {
+  if (ui.saving) return
+  if (!changed() || (await ask('放弃还没有保存的 RSS 更改？', true))) back()
+}
 function back() {
   mode.value =
     mode.value === 'edit' && fromArticle.value ? 'articles' : mode.value === 'rule' ? 'rules' : 'feeds'
   fromArticle.value = false
+  initial = ''
   ui.error = ''
 }
 async function save() {
@@ -214,6 +229,7 @@ function editRule(name = '') {
   }
   rule.value = source
   mode.value = 'rule'
+  initial = draft()
 }
 async function matchingArticles() {
   try {
@@ -357,7 +373,7 @@ onMounted(reload)
       <button class="primary" @click="editRule()"><Plus :size="16" />新建规则</button>
     </div>
   </template>
-  <form v-else-if="mode === 'rule'" @submit.prevent="saveRule">
+  <form v-else-if="mode === 'rule'" :inert="ui.saving" @submit.prevent="saveRule">
     <div class="panel-main stack">
       <label class="form-field">规则名称<input class="control" v-model="ruleName" required /></label>
       <label class="switch-row">启用规则<input type="checkbox" class="switch" v-model="rule.enabled" /></label>
@@ -417,7 +433,7 @@ onMounted(reload)
       <button class="primary" :disabled="ui.saving || !ruleName.trim()">保存规则</button>
     </div>
   </form>
-  <form v-else @submit.prevent="save">
+  <form v-else :inert="ui.saving" @submit.prevent="save">
     <div class="panel-main stack">
       <div class="segment" v-if="mode === 'new'">
         <button type="button" :aria-pressed="kind === 'feed'" @click="kind = 'feed'">订阅源</button

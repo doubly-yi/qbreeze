@@ -3,7 +3,7 @@ import Choice from './Choice.vue'
 import { ref, computed } from 'vue'
 import { Pencil, Plus, Trash2, Folder, Tag } from '@lucide/vue'
 import { api } from './api.ts'
-import { ui, db, ask, run, facets, chooseFacet } from './store.ts'
+import { ui, db, ask, run, facets, chooseFacet, protectChanges } from './store.ts'
 import PathInput from './PathInput.vue'
 import { useSubpage } from './navigation.ts'
 import { vShift } from './motion.ts'
@@ -17,12 +17,20 @@ const editing = ref(false),
   savePath = ref(''),
   useDownload = ref('default'),
   downloadPath = ref('')
-useSubpage(
-  () => (editing.value ? (creating.value ? '新建分类' : '修改分类') : ''),
-  () => {
-    editing.value = false
-  },
-)
+const categoryDraft = () =>
+  JSON.stringify([category.value, savePath.value, useDownload.value, downloadPath.value])
+let initialCategory = ''
+const categoryChanged = () => editing.value && categoryDraft() !== initialCategory
+protectChanges(() => categoryChanged() || !!input.value.trim())
+useSubpage(() => (editing.value ? (creating.value ? '新建分类' : '修改分类') : ''), cancelEdit)
+async function cancelEdit() {
+  if (ui.saving) return
+  if (!categoryChanged() || (await ask('放弃还没有保存的分类更改？', true))) editing.value = false
+}
+async function filterBy(name: string) {
+  if (ui.saving || (input.value.trim() && !(await ask('放弃还没有创建的标签？', true)))) return
+  chooseFacet(labels.value ? 'labels' : 'categories', name)
+}
 const items = computed(() => {
   const names = labels.value ? [...db.value.tags] : [...db.value.categories.keys()]
   const counts = new Map(labels.value ? facets.value.labels : facets.value.categories)
@@ -38,6 +46,7 @@ function edit(name = '') {
   const temp = current?.download_path
   useDownload.value = temp == null ? 'default' : temp === false ? 'disabled' : 'enabled'
   downloadPath.value = typeof temp === 'string' ? temp : ''
+  initialCategory = categoryDraft()
   creating.value = !current
   editing.value = true
   ui.error = ''
@@ -101,7 +110,7 @@ async function newTags() {
 }
 </script>
 <template>
-  <form v-if="editing" @submit.prevent="save">
+  <form v-if="editing" :inert="ui.saving" @submit.prevent="save">
     <div class="panel-main stack">
       <label class="form-field"
         >分类名称<input
@@ -126,7 +135,7 @@ async function newTags() {
       <PathInput label="分类下载目录" v-model="downloadPath" v-if="useDownload === 'enabled'" />
     </div>
     <div class="panel-actions">
-      <button type="button" class="outline" @click="editing = false">取消</button>
+      <button type="button" class="outline" @click="cancelEdit">取消</button>
       <button class="primary" :disabled="ui.saving || !category.trim()">保存</button>
     </div>
   </form>
@@ -161,7 +170,7 @@ async function newTags() {
       <input class="control" type="search" v-model="q" :placeholder="labels ? '搜索标签' : '搜索分类'" />
       <div v-if="!items.length" class="note">暂无匹配项</div>
       <div class="facet-line" v-for="{ name, count } in items" :key="name">
-        <button class="menu-row" @click="chooseFacet(labels ? 'labels' : 'categories', name)">
+        <button class="menu-row" @click="filterBy(name)">
           <component :is="labels ? Tag : Folder" :size="16" /><span class="grow"
             >{{ name }}<small v-if="!labels">{{ db.categories.get(name)?.savePath || '默认路径' }}</small></span
           >

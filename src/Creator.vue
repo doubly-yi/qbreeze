@@ -3,7 +3,8 @@ import Choice from './Choice.vue'
 import { ref, reactive, shallowRef } from 'vue'
 import { Download, Trash2, Plus, ArrowLeft } from '@lucide/vue'
 import { api, lines } from './api.ts'
-import { ui, bytes, ask, run, report } from './store.ts'
+import { ui, bytes, ask, run, report, protectChanges } from './store.ts'
+import { useSubpage } from './navigation.ts'
 import { percent } from './model.ts'
 import { usePoll } from './poll.ts'
 import PathInput from './PathInput.vue'
@@ -36,6 +37,14 @@ const form = reactive({
   startSeeding: false,
   torrentFilePath: '',
 })
+let initial = JSON.stringify(form)
+protectChanges(() => JSON.stringify(form) !== initial)
+useSubpage(
+  () => (showing.value ? '制作记录' : ''),
+  () => {
+    showing.value = false
+  },
+)
 const { error, reload } = usePoll(async () => {
   tasks.value = await api.get('torrentcreator/status')
 }, 4000)
@@ -56,6 +65,7 @@ async function create() {
       false,
     )
   ) {
+    initial = JSON.stringify(form)
     showing.value = true
     await reload()
   }
@@ -114,7 +124,7 @@ const pieceSizes = [
       </div>
     </div>
   </template>
-  <form v-else @submit.prevent="create">
+  <form v-else :inert="ui.saving" @submit.prevent="create">
     <div class="panel-main stack">
       <button type="button" class="text-link" @click="showing = true">制作记录 · {{ tasks.length }}</button>
       <PathInput label="源文件或目录" v-model="form.sourcePath" files />
