@@ -1,76 +1,205 @@
 <script setup lang="ts">
-import Choice from './Choice.vue'
-import { numericItems } from './choice.ts'
-import { ref, computed, shallowRef, watch } from 'vue'
-import { ArrowUp, Folder, File, Pencil, Search, Check } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
+import { ArrowUp, Ellipsis, Folder, ListChecks, Pencil, Search, X } from '@lucide/vue'
 import { api, errorText } from './api.ts'
 import { bytes, run, ui, ask } from './store.ts'
 import { entries, renamePath, type RawFile, type FileItem } from './fileTree.ts'
+import { createFileDraft, type FilePlan } from './filePlan.ts'
 import { priorityOptions } from './columns.ts'
+import { numericItems } from './choice.ts'
 import { percent, fraction } from './model.ts'
 import { usePoll } from './poll.ts'
 import { useSubpage } from './navigation.ts'
+import Choice from './Choice.vue'
 import LineField from './LineField.vue'
-const p = defineProps<{ hash: string }>()
-const raw = shallowRef<RawFile[]>([])
+
+const p = defineProps<{ hash: string; draft?: FilePlan }>()
+const emit = defineEmits<{ dirty: [value: boolean] }>()
+const local = createFileDraft()
+const plan = computed(() => shallowReactive(p.draft ?? local))
+const priorities = numericItems(priorityOptions).filter(([value]) => value > 0)
 const dir = ref(''),
   query = ref(''),
-  prio = ref(1),
-  selected = ref(new Set<number>()),
   expanded = ref(''),
-  limit = ref(100)
+  limit = ref(100),
+  more = ref(false)
+const batch = ref(false),
+  selected = ref(new Set<number>()),
+  batchPriority = ref(1)
 const edit = ref<FileItem>(),
   newName = ref(''),
-  renameError = ref('')
+  renameError = ref(''),
+  saveFailed = ref(false)
+const dirty = computed(() => plan.value.pending > 0)
+const locked = computed(() => ui.saving || plan.value.conflict)
+const total = computed(() => plan.value.summary())
+watch(
+  dirty,
+  (value) => {
+    emit('dirty', value)
+    if (!value) saveFailed.value = false
+  },
+  { immediate: true, flush: 'sync' },
+)
 watch([edit, newName], () => (renameError.value = ''))
 useSubpage(
-  () => (edit.value ? '重命名' : ''),
+  () => (edit.value ? '重命名' : batch.value ? '批量设置优先级' : ''),
   () => {
     edit.value = undefined
+    finishBatch(false)
   },
   0,
 )
+
+// Invalidate outstanding reads when a write starts or the panel changes task.
+let revision = 0
+const read = (hash: string) => api.get<RawFile[]>('torrents/files', { hash })
 const { error, pending, reload } = usePoll(async () => {
-  raw.value = await api.get('torrents/files', { hash: p.hash })
+  if (ui.saving) return
+  const request = revision
+  const files = await read(p.hash)
+  if (request === revision && !ui.saving) plan.value.update(files)
 }, 7000)
-const items = computed(() => entries(raw.value, dir.value, query.value))
-const ids = computed(() => items.value.flatMap((row) => row.ids))
-watch([dir, query], () => {
-  selected.value.clear()
+onBeforeUnmount(() => revision++)
+watch([() => p.hash, () => p.draft], ([hash, draft], [before, previous]) => {
+  revision++
+  if (hash !== before && draft === previous) {
+    plan.value.reset()
+    plan.value.update([])
+  }
+  dir.value = query.value = expanded.value = ''
+  saveFailed.value = false
   edit.value = undefined
+  finishBatch(false)
+  void reload()
+})
+watch(
+  () => ui.saving,
+  (saving) => {
+    if (!saving && !plan.value.files.length) void reload()
+  },
+)
+watch([dir, query], () => {
+  more.value = false
   expanded.value = ''
   limit.value = 100
 })
-function choose(ids: number[]) {
-  const clear = ids.every((id) => selected.value.has(id))
-  for (const id of ids) {
-    if (clear) selected.value.delete(id)
-    else selected.value.add(id)
+watch(
+  () => plan.value.files,
+  (files, before) => {
+    if (!batch.value || !selected.value.size) return
+    const old = new Map(before.map((f) => [f.index, f]))
+    selected.value = new Set(
+      files
+        .filter((f) => {
+          const was = old.get(f.index)
+          return (
+            selected.value.has(f.index) &&
+            plan.value.priority(f.index) &&
+            was?.name === f.name &&
+            was.size === f.size &&
+            was.priority === f.priority
+          )
+        })
+        .map((f) => f.index),
+    )
+  },
+)
+
+const items = computed(() => entries(plan.value.files, dir.value, query.value))
+function selection(ids: number[], wanted = plan.value.summary(ids).count) {
+  const target = batch.value ? ids.filter((id) => plan.value.priority(id)) : ids
+  const count = batch.value ? target.filter((id) => selected.value.has(id)).length : wanted
+  return { target, count, all: !!target.length && count === target.length }
+}
+const scope = computed(() => selection(items.value.flatMap((f) => f.ids)))
+const rows = computed(() =>
+  items.value.slice(0, limit.value).map((item) => {
+    const status = plan.value.summary(item.ids)
+    return {
+      item,
+      ...selection(item.ids, status.count),
+      wanted: status.count,
+      priority: status.priority,
+      label: priorityOptions[status.priority] ?? '混合',
+    }
+  }),
+)
+
+function choose({ target, all }: ReturnType<typeof selection>) {
+  if (locked.value) return
+  if (!batch.value) return plan.value.check(target, !all)
+  const next = new Set(selected.value)
+  for (const id of target) {
+    if (all) next.delete(id)
+    else next.add(id)
   }
+  selected.value = next
 }
 function browse(f: FileItem) {
   if (f.folder) dir.value = f.path
   else expanded.value = expanded.value === f.path ? '' : f.path
 }
-async function savePriority() {
-  if (!selected.value.size) return
-  const id = [...selected.value].join('|')
-  if (prio.value === 0 && !(await ask('将选中的文件设为不下载？已下载的数据可能会被移动到未选择目录。'))) return
-  if (
-    await run(
-      () => api.post('torrents/filePrio', { hash: p.hash, id, priority: prio.value }),
-      '已更新文件优先级',
-      false,
-      false,
-    )
-  ) {
-    selected.value.clear()
-    await reload()
-  }
+function up() {
+  dir.value = dir.value.split('/').slice(0, -1).join('/')
+  query.value = ''
 }
+function startBatch() {
+  more.value = false
+  batch.value = true
+  batchPriority.value = 1
+}
+function finishBatch(commit: boolean) {
+  if (commit && !locked.value) plan.value.setPriority(selected.value, batchPriority.value)
+  selected.value.clear()
+  batch.value = false
+}
+
+async function savePriority() {
+  const hash = p.hash,
+    draft = plan.value
+  if (locked.value || !dirty.value) return
+  const skipped = draft.groups().find((group) => group.priority === 0)
+  if (
+    skipped &&
+    !(await ask('将 ' + skipped.ids.length + ' 个文件设为不下载？已下载的数据可能会被移动到未选择目录。'))
+  )
+    return
+  if (draft !== plan.value || hash !== p.hash || locked.value) return
+  revision++
+  saveFailed.value = false
+  const verify = () => {
+    if (ui.session !== 'ready' || ui.detail !== hash || draft !== plan.value) throw new Error('任务已切换')
+  }
+  const saved = await run(
+    () =>
+      draft.apply(
+        async () => {
+          verify()
+          const files = await read(hash)
+          verify()
+          return files
+        },
+        async (ids, priority) => {
+          verify()
+          await api.post('torrents/filePrio', { hash, id: ids.join('|'), priority })
+        },
+      ),
+    '已更新文件选择和优先级',
+    false,
+    false,
+  )
+  if (!saved && draft === plan.value && draft.pending) saveFailed.value = true
+}
+
+function startRename(item: FileItem) {
+  edit.value = item
+  newName.value = item.path.split('/').at(-1) || ''
+}
+
 async function rename() {
   const item = edit.value
-  if (!item) return
+  if (!item || locked.value) return
   const hash = p.hash,
     oldPath = item.path
   let newPath: string
@@ -84,21 +213,22 @@ async function rename() {
     edit.value = undefined
     return
   }
-  if (raw.value.some((f) => f.name === newPath || f.name.startsWith(newPath + '/'))) {
+  if (plan.value.files.some((f) => f.name === newPath || f.name.startsWith(newPath + '/'))) {
     renameError.value = '同一目录下已存在这个名称，请换一个。'
     return
   }
   renameError.value = ''
   // qB accepts a rename before libtorrent reports filesystem errors.
   const expected = new Map(
-    raw.value
+    plan.value.files
       .filter((f) => f.name === oldPath || f.name.startsWith(oldPath + '/'))
       .map((f) => [f.index, newPath + f.name.slice(oldPath.length)]),
   )
-  if (!expected.size) {
+  if (!expected.size || expected.size !== item.ids.length || !item.ids.every((id) => expected.has(id))) {
     renameError.value = '原始路径已变化，请重新选择。'
     return
   }
+  revision++
   if (
     await run(
       async () => {
@@ -109,9 +239,10 @@ async function rename() {
         })
         for (const delay of [100, 350, 700, 1300, 1800]) {
           await new Promise((resolve) => setTimeout(resolve, delay))
-          if (ui.session !== 'ready') return
-          const list = await api.get<RawFile[]>('torrents/files', { hash })
-          raw.value = list
+          if (ui.session !== 'ready' || p.hash !== hash || ui.detail !== hash) throw new Error('任务已切换')
+          const list = await read(hash)
+          if (p.hash !== hash) throw new Error('任务已切换')
+          plan.value.update(list, expected)
           if (list.filter((f) => expected.get(f.index) === f.name).length === expected.size) return
         }
         renameError.value = '尚未确认重命名。请检查目标名称是否已存在、目录权限和 qB 运行日志。'
@@ -126,122 +257,285 @@ async function rename() {
 }
 </script>
 <template>
-  <div class="stack detail-list">
-    <div class="search-box">
-      <Search :size="15" /><input v-model="query" placeholder="查找文件" type="search" />
-    </div>
-    <template v-if="edit">
-      <form class="stack" @submit.prevent="rename">
-        <label class="form-field"
-          >{{ edit.folder ? '目录名称' : '文件名称'
-          }}<LineField v-model="newName" :disabled="ui.saving" required
-        /></label>
-        <p v-if="renameError" role="alert" class="alert">{{ renameError }}</p>
-        <div class="pair">
-          <button type="button" class="outline" :disabled="ui.saving" @click="edit = undefined">取消</button>
-          <button class="primary" :disabled="ui.saving">保存</button>
-        </div>
-      </form>
-    </template>
+  <div class="file-panel detail-list">
+    <form v-if="edit" class="stack" @submit.prevent="rename">
+      <label class="form-field">
+        {{ edit.folder ? '目录名称' : '文件名称' }}
+        <LineField v-model="newName" :disabled="ui.saving" required />
+      </label>
+      <p v-if="renameError || plan.conflict" role="alert" class="alert">
+        {{ renameError || '文件已变化，请取消后重新选择' }}
+      </p>
+      <div class="pair">
+        <button type="button" class="outline" :disabled="ui.saving" @click="edit = undefined">取消</button>
+        <button class="primary" :disabled="locked">保存</button>
+      </div>
+    </form>
     <template v-else>
-      <div class="flex">
+      <div class="flex file-tools">
+        <div class="search-box">
+          <Search :size="15" />
+          <input
+            v-model="query"
+            placeholder="查找文件"
+            aria-label="查找文件"
+            type="search"
+            autocomplete="off"
+            autocapitalize="off"
+            enterkeyhint="search"
+            @keydown.enter="!$event.isComposing && ($event.target as HTMLInputElement).blur()"
+          />
+          <button v-if="query" class="iconbtn" aria-label="清空文件搜索" @click="query = ''">
+            <X :size="15" />
+          </button>
+        </div>
+        <button class="text-link" @click="choose(scope)" :disabled="locked || !scope.target.length">
+          {{ scope.all ? '取消全选' : '全选' }}
+        </button>
         <button
-          class="text-link"
-          v-if="dir"
-          @click="
-            () => {
-              dir = dir.split('/').slice(0, -1).join('/')
-              query = ''
-            }
-          "
+          v-if="!batch"
+          class="iconbtn"
+          aria-label="文件更多操作"
+          :aria-expanded="more"
+          :disabled="locked"
+          @click="more = !more"
         >
-          <ArrowUp :size="16" />上级
-        </button>
-        <span class="grow ellipsis sub">{{ dir || '全部文件' }}</span>
-        <button class="text-link" @click="choose(ids)" :disabled="!ids.length">
-          {{ ids.length && ids.every((id) => selected.has(id)) ? '取消全选' : '全选' }} {{ ids.length }}
+          <Ellipsis :size="20" />
         </button>
       </div>
-      <div class="flex file-priority" v-if="selected.size">
-        <span class="explain" style="flex: none">已选 {{ selected.size }}</span>
-        <Choice aria-label="文件优先级" v-model="prio" :items="numericItems(priorityOptions)" />
-        <button class="primary" :disabled="ui.saving" @click="savePriority"><Check :size="15" />应用</button>
+      <button v-if="more" class="menu-row" :disabled="locked || !total.count" @click="startBatch">
+        <ListChecks :size="17" />批量设置优先级
+      </button>
+      <p v-if="batch" class="explain file-hint">只调整已勾选文件的优先级，可跨目录选择。</p>
+      <div class="flex file-path" v-if="dir || query.trim()">
+        <button v-if="dir" class="text-link" @click="up"><ArrowUp :size="15" />上级</button>
+        <span class="grow ellipsis" :title="dir">{{ dir || '全部文件' }}</span>
+        <span>{{ query.trim() ? '匹配 ' : '' }}{{ scope.count }} / {{ scope.target.length }}</span>
       </div>
-      <div v-if="error" class="alert">{{ error }}</div>
+      <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <p v-if="!items.length" class="note">
         {{ pending ? '正在读取…' : query ? '没有匹配文件' : '暂无文件信息' }}
       </p>
       <div v-else>
-        <div v-for="f in items.slice(0, limit)" :key="f.path" class="file-entry">
+        <div v-for="row in rows" :key="row.item.path" class="file-entry">
           <div class="flex">
             <label class="file-box">
               <input
                 type="checkbox"
-                :aria-label="'选择 ' + f.name"
-                :checked="f.ids.every((i) => selected.has(i))"
-                :indeterminate="f.ids.some((i) => selected.has(i)) && !f.ids.every((i) => selected.has(i))"
-                @change="choose(f.ids)"
+                :aria-label="(batch ? '调整 ' : '选择 ') + row.item.name"
+                :checked="row.all"
+                :indeterminate="row.count > 0 && !row.all"
+                :disabled="locked || !row.target.length"
+                @change="choose(row)"
               />
             </label>
-            <button class="file-name grow" @click="browse(f)">
-              <component :is="f.folder ? Folder : File" :size="16" />
-              <span class="wrap"
-                ><span>{{ f.name }}</span>
-                <small
-                  >{{ bytes(f.size) }} · {{ percent(f.progress) }} ·
-                  {{ priorityOptions[f.priority] || '混合优先级' }}</small
-                >
+            <button
+              class="file-name grow"
+              :class="{ skipped: !row.wanted }"
+              :title="row.item.name"
+              :aria-expanded="row.item.file ? expanded === row.item.path : undefined"
+              @click="browse(row.item)"
+            >
+              <Folder v-if="row.item.folder" :size="17" />
+              <span class="wrap">
+                <span :class="{ folder: row.item.folder }">{{ row.item.name }}</span>
+                <small>
+                  <template v-if="row.item.folder">{{ row.wanted }} / {{ row.item.ids.length }} · </template>
+                  {{ bytes(row.item.size) }} · {{ percent(row.item.progress) }}
+                </small>
               </span>
             </button>
-            <button
-              class="mini"
-              aria-label="重命名文件或目录"
-              @click="
-                () => {
-                  edit = f
-                  newName = f.path.split('/').at(-1) || ''
-                }
-              "
-            >
-              <Pencil :size="15" />
-            </button>
+            <template v-if="!batch">
+              <Choice
+                class="file-level"
+                :aria-label="row.item.name + ' 优先级'"
+                :title="row.item.folder ? '仅设置目录内已勾选文件' : '文件优先级'"
+                :model-value="locked || row.priority <= 0 ? row.label : row.priority"
+                :items="locked || !row.wanted ? [] : priorities"
+                @update:model-value="plan.setPriority(row.item.ids, Number($event))"
+              />
+              <button
+                class="iconbtn file-rename"
+                aria-label="重命名文件或目录"
+                :title="'重命名 ' + row.item.name"
+                :disabled="locked"
+                @click="startRename(row.item)"
+              >
+                <Pencil :size="15" />
+              </button>
+            </template>
+            <span v-else class="sub">{{ row.label }}</span>
           </div>
-          <div class="note" v-if="f.file && expanded === f.path">
-            文件索引 {{ f.file.index }} · 分片 {{ f.file.piece_range?.join('–') || '—' }} · 可用性
-            {{ fraction(f.file.availability ?? -1) }}
+          <div class="note" v-if="row.item.file && expanded === row.item.path">
+            文件索引 {{ row.item.file.index }} · 分片 {{ row.item.file.piece_range?.join('–') || '—' }} · 可用性
+            {{ fraction(row.item.file.availability ?? -1) }}
           </div>
         </div>
         <button v-if="items.length > limit" class="text-link full" @click="limit += 100">显示更多</button>
       </div>
+      <footer v-if="plan.files.length || dirty" class="file-footer">
+        <p v-if="plan.conflict" role="alert">文件或优先级已变化，请取消改动后重新选择。</p>
+        <p v-else-if="saveFailed && dirty" role="alert">还有 {{ plan.pending }} 项未确认，请核对后重试。</p>
+        <div class="flex" v-if="batch">
+          <span class="grow" aria-live="polite">调整 {{ selected.size }} 项</span>
+          <Choice class="file-level" aria-label="批量优先级" v-model="batchPriority" :items="priorities" />
+          <button class="outline" :disabled="ui.saving" @click="finishBatch(false)">取消</button>
+          <button class="primary" :disabled="locked || !selected.size" @click="finishBatch(true)">完成</button>
+        </div>
+        <div class="flex" v-else>
+          <span class="grow" aria-live="polite">已选 {{ total.count }} 项 · {{ bytes(total.size) }}</span>
+          <template v-if="dirty">
+            <button class="outline" :disabled="ui.saving" @click="plan.reset()">取消</button>
+            <button class="primary" :disabled="locked" @click="savePriority">应用</button>
+          </template>
+        </div>
+      </footer>
     </template>
   </div>
 </template>
 <style>
+.detail-pages > .panel-main:has(> .file-panel) {
+  padding: 0;
+  scroll-padding-bottom: 70px;
+}
+.file-panel {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-top: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.file-panel > :not(.file-footer) {
+  margin-inline: var(--pad);
+}
+.file-panel form {
+  padding-block: 10px 24px;
+}
+.file-panel .file-tools {
+  gap: 12px;
+  margin-right: calc(var(--pad) - 10px);
+  margin-bottom: 4px;
+}
+.file-tools .text-link {
+  min-height: 44px;
+  min-width: 40px;
+}
+.file-tools .iconbtn {
+  margin-left: -8px;
+}
+.file-hint {
+  margin-block: 6px;
+}
+.file-path {
+  min-height: 38px;
+  font-size: 12px;
+  color: var(--sub);
+}
 .file-entry {
   border-bottom: 1px solid var(--line);
-  padding-block: 9px;
+}
+.file-entry:last-child {
+  border-bottom: 0;
 }
 .file-entry .flex {
-  gap: 6px;
+  gap: 2px;
+  min-height: 60px;
 }
 .file-box {
-  min-height: 40px;
-  min-width: 22px;
-  display: flex;
-  align-items: center;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  min-height: 48px;
+  margin-left: -10px;
+  cursor: pointer;
+}
+.file-box input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+}
+.file-box:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -6px;
+  border-radius: 12px;
 }
 .file-name {
   justify-content: flex-start;
   text-align: left;
-  font-size: 13.5px;
-  line-height: 1.5;
+  padding-block: 9px;
+  font-size: 14px;
+  line-height: 1.45;
 }
-.file-name > svg {
+.file-name .folder {
+  font-weight: 590;
+}
+.file-name[aria-expanded='false'] .wrap > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.file-name > svg,
+.file-name.skipped,
+.file-entry .file-rename {
   color: var(--sub);
 }
 .file-name small {
   display: block;
+  margin-top: 3px;
   color: var(--sub);
   font-size: 12px;
+}
+.file-entry .file-rename {
+  width: 40px;
+}
+.file-panel button.control.choice-button.file-level {
+  flex: none;
+  width: auto;
+  min-width: 58px;
+  min-height: 44px;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 4px;
+  border: 0;
+  color: var(--sub);
+  background: transparent;
+  font-size: 13px;
+}
+.file-panel button.file-level:disabled {
+  opacity: 1;
+  color: var(--quiet);
+}
+.file-level:disabled svg {
+  display: none;
+}
+.file-footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 9px var(--pad);
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--body);
+  font-size: 13px;
+}
+.file-footer .flex {
+  min-height: 42px;
+  gap: 8px;
+}
+.file-footer .outline,
+.file-footer .primary {
+  padding-inline: clamp(10px, 3vw, 16px);
+  font-weight: 520;
+}
+.file-footer [role='alert'] {
+  color: var(--danger);
+  margin-bottom: 6px;
+}
+@media (hover: hover) {
+  .file-panel button.file-level:hover {
+    color: var(--accent);
+    background: var(--muted);
+  }
 }
 </style>

@@ -4,18 +4,33 @@ const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 test('文件选择和优先级准确指定索引，Tracker 隐藏密钥，详情可看原始数据', async ({ page }) => {
   const { calls } = await mock(page)
+  await page.route('**/api/v2/torrents/files?**', (route) =>
+    route.fulfill({
+      json: [
+        {
+          name: 'Series/Show.mkv',
+          index: 0,
+          size: 12345678,
+          priority: calls.some((c) => c.path === 'torrents/filePrio') ? 6 : 1,
+          progress: 0.8,
+        },
+        { name: 'Series/Info.txt', index: 1, size: 45, priority: 1, progress: 1 },
+      ],
+    }),
+  )
   await page.goto('/')
   await page.locator('.task').first().click()
   await btn(page, '文件').click()
   await page.getByText('Series', { exact: true }).first().click()
   await expect(page.getByText('Show.mkv', { exact: true })).toBeVisible()
-  await page.getByRole('checkbox', { name: '选择 Show.mkv' }).check()
-  await page.getByLabel('文件优先级').click()
+  await expect(page.getByRole('checkbox', { name: '选择 Show.mkv' })).toBeChecked()
+  await page.getByRole('combobox', { name: 'Show.mkv 优先级' }).click()
   await page.getByRole('option', { name: '高', exact: true }).click()
   await btn(page, '应用').click()
   await expect.poll(() => calls.some((c) => c.path === 'torrents/filePrio')).toBe(true)
   const req = new URLSearchParams(calls.find((c) => c.path === 'torrents/filePrio')!.body)
   expect(Object.fromEntries(req)).toEqual({ hash: id(1), id: '0', priority: '6' })
+  await expect(btn(page, '应用')).toHaveCount(0)
   await btn(page, 'Tracker').click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('aurora.example')
