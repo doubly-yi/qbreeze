@@ -25,7 +25,7 @@ test('qB 全局缓存数据以百分数显示并随增量同步刷新，限速�
   })
   await page.goto('/')
   await page.getByRole('button', { name: '全局概览' }).click()
-  const dialog = page.getByRole('dialog')
+  const dialog = page.getByRole('region', { name: '全局概览' })
   await dialog.getByText('网络与缓存').click()
   await expect(dialog).toContainText('83.54%', { timeout: 1200 })
   await expect(dialog).toContainText('0.25%')

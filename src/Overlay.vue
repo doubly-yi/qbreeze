@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ChevronLeft, X } from '@lucide/vue'
-import { ui } from './store.ts'
-const p = defineProps<{ title: string; tall?: boolean; wide?: boolean; nested: boolean }>()
+import { ui, pageOrder } from './store.ts'
+import { vShift } from './motion.ts'
+const p = defineProps<{ title: string; page?: boolean; tall?: boolean; wide?: boolean; nested: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const box = ref<HTMLElement>()
 const previous = document.activeElement as HTMLElement | null
 let start: Touch | undefined
 function down(e: TouchEvent) {
+  if (p.page) return
   start = e.touches.length === 1 ? e.touches[0] : undefined
 }
 function up(e: TouchEvent) {
@@ -18,7 +20,7 @@ function up(e: TouchEvent) {
   start = undefined
 }
 function trap(e: KeyboardEvent) {
-  if (e.key !== 'Tab' || !box.value) return
+  if (p.page || e.key !== 'Tab' || !box.value) return
   const elements = [
     ...box.value.querySelectorAll<HTMLElement>('a,button,input,select,textarea,summary,[tabindex="0"]'),
   ].filter((el) => el.offsetWidth && !el.hasAttribute('disabled'))
@@ -36,12 +38,12 @@ onMounted(() => box.value?.focus({ preventScroll: true }))
 onUnmounted(() => previous?.focus({ preventScroll: true }))
 </script>
 <template>
-  <div class="scrim" :inert="!!ui.confirm">
+  <div :class="page ? 'page-host' : 'scrim'" :inert="!!ui.confirm" v-shift.in="page ? pageOrder : 0">
     <section
       ref="box"
       :class="['sheet', { tall, wide }]"
-      role="dialog"
-      aria-modal="true"
+      :role="page ? 'region' : 'dialog'"
+      :aria-modal="page ? undefined : true"
       :aria-label="p.title"
       tabindex="-1"
       @keydown="trap"
@@ -65,7 +67,13 @@ onUnmounted(() => previous?.focus({ preventScroll: true }))
         </button>
         <h2 :key="title" class="ellipsis">{{ title }}</h2>
         <span class="grow" />
-        <button v-if="!nested" class="iconbtn" aria-label="关闭" :disabled="ui.saving" @click="emit('close')">
+        <button
+          v-if="!nested && !page"
+          class="iconbtn"
+          aria-label="关闭"
+          :disabled="ui.saving"
+          @click="emit('close')"
+        >
           <X :size="19" />
         </button>
       </div>

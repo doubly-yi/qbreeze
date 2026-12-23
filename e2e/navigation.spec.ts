@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mock } from './fixture'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
-const dialog = (p: Page) => p.getByRole('dialog')
+const dialog = (p: Page) => p.locator('.sheet:not([aria-hidden])')
 const back = (p: Page) => button(p, '返回上一级').click()
 async function start(p: Page) {
   const state = await mock(p)
@@ -56,10 +56,10 @@ test('层级返回保留设置搜索和普通草稿，退出设置前才询问',
     .click()
   await expect(field).toHaveValue('/my/other-webui')
   await back(page)
-  await button(page, '关闭').click()
+  await button(page, '传输').click()
   await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
   await expect(button(page, '网站 Cookie')).toBeVisible()
-  await button(page, '关闭').click()
+  await button(page, '传输').click()
   await page.getByRole('alertdialog').getByRole('button', { name: '确认' }).click()
   await expect(dialog(page)).toHaveCount(0)
   expect(calls.filter((c) => c.path === 'app/setPreferences')).toHaveLength(0)
@@ -83,7 +83,7 @@ test('小屏保存各级滚动位置，Cookie 编辑、列表、设置首页逐�
   await expect(button(page, '网站 Cookie')).toBeVisible()
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(top)
   await expect(button(page, '界面与显示')).toBeVisible()
-  await button(page, '关闭').click()
+  await button(page, '传输').click()
   await expect(dialog(page)).toHaveCount(0)
 })
 test('桌面按 Esc 由显示列退到外观和设置，点击遮罩保持当前层', async ({ page }) => {

@@ -40,7 +40,7 @@ function reveal(el: HTMLElement, direction: number, distance: number) {
 }
 export const vShift: ObjectDirective<HTMLElement, number> = {
   mounted(el, { modifiers, value }) {
-    if (modifiers.in && canMove()) reveal(el, Math.sign(value), 17)
+    if (modifiers.in && value && canMove()) reveal(el, Math.sign(value), 17)
   },
   updated(el, { value, oldValue }) {
     if (oldValue != null && value !== oldValue && canMove()) reveal(el, Math.sign(value - oldValue), 17)

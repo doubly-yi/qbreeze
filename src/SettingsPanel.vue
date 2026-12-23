@@ -11,6 +11,7 @@ import {
   Power,
   Send,
   Palette,
+  Wrench,
   Info,
   LogOut,
   Download,
@@ -207,7 +208,7 @@ useSubpage(
 const hints: Record<string, string> = {
   速度: '限速输入 0 表示不限。计划时间采用 qB 服务器时区。',
   种子与队列: '分享限制也会作用于已有任务。选择自动移除前，请先核实完成条件和文件保留策略。',
-  下载: '路径指 qB 所在服务器或容器内的路径。qBreeze 总会在删除任务前请你确认。',
+  下载: '路径指 qB 所在服务器或容器内的路径。微风总会在删除任务前请你确认。',
   WebUI:
     '修改地址、认证或替代界面可能中断连接。替代 WebUI 根目录内应有 public/index.html。API 密钥操作单独确认并立即生效。',
   高级: '更改高级参数可能影响所有任务。部分选项需重启 qB 后生效。',
@@ -440,6 +441,10 @@ function readonlyText(k: string) {
           <Palette :size="18" />界面与显示<span class="grow" />
           <small>{{ themeLabels[display.theme] }}</small><ChevronRight :size="16" />
         </button>
+        <button class="menu-row" aria-label="工具" @click="open('tools')">
+          <Wrench :size="18" />工具<span class="grow" /> <small>搜索、RSS、日志</small
+          ><ChevronRight :size="16" />
+        </button>
         <div class="section-label settings-caption">
           <h3>qB 偏好设置</h3>
           <span class="grow" /><small>{{ ui.version }}</small>
@@ -609,7 +614,7 @@ function readonlyText(k: string) {
       </template>
       <div v-if="!showing" class="settings-info">
         <button class="menu-row" @click="open('about')">
-          <Info :size="17" />关于 qBreeze<span class="grow" /><ChevronRight :size="16" />
+          <Info :size="17" />关于微风<span class="grow" /><ChevronRight :size="16" />
         </button>
         <button class="menu-row" @click="leave"><LogOut :size="17" />退出登录</button>
       </div>

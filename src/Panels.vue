@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { frames, pageDepth, subpage } from './navigation.ts'
 import { usePageMotion } from './motion.ts'
 import Inspector from './Inspector.vue'
-import { ui, closePanel, detail, mobile, type Panel } from './store.ts'
+import { ui, closePanel, detail, mobile, type Panel, showingPage, inspectRanked } from './store.ts'
 import Overlay from './Overlay.vue'
 import Filters from './Filters.vue'
 import DeletePanel from './DeletePanel.vue'
@@ -41,7 +41,7 @@ const titles: Record<Panel, string> = {
   rss: 'RSS 订阅',
   creator: '制作种子',
   logs: '运行日志',
-  about: '关于 qBreeze',
+  about: '关于微风',
   trackers: '批量 Tracker',
   appearance: '界面与显示',
   certificate: '种子 SSL 证书',
@@ -63,6 +63,7 @@ usePageMotion(root, depth)
 <template>
   <Overlay
     :title="title"
+    :page="showingPage"
     :nested="depth > 1"
     :wide="frames.some((f) => wide.includes(f.name))"
     :tall="hasDetail || frames.some((f) => tall.includes(f.name))"
@@ -82,7 +83,7 @@ usePageMotion(root, depth)
         <Filters v-if="['filters', 'sites', 'labels', 'categories', 'paths', 'columns'].includes(frame.name)" />
         <DeletePanel v-else-if="frame.name === 'delete'" />
         <AddPanel v-else-if="frame.name === 'add'" />
-        <Overview v-else-if="frame.name === 'global'" />
+        <Overview v-else-if="frame.name === 'global'" @inspect="inspectRanked" />
         <MorePanel v-else-if="['tools', 'about', 'appearance'].includes(frame.name)" />
         <Logs v-else-if="frame.name === 'logs'" />
         <SettingsPanel v-else-if="frame.name === 'settings'" />

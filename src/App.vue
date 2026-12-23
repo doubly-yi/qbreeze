@@ -19,6 +19,7 @@ import {
 import { errorText } from './api.ts'
 import Desktop from './Desktop.vue'
 import Phone from './Phone.vue'
+import MobileNav from './MobileNav.vue'
 import Brand from './Brand.vue'
 import { disableLeaving } from './motion.ts'
 import Panels from './Panels.vue'
@@ -154,6 +155,7 @@ onBeforeUnmount(() => {
     <Transition name="popup" @before-leave="disableLeaving">
       <Panels v-if="ui.panel || (detail && mobile)" />
     </Transition>
+    <MobileNav v-if="mobile" />
     <div v-if="dragging" class="scrim" style="pointer-events: none">
       <div class="confirm-box"><h2>松开以添加种子文件</h2></div>
     </div>

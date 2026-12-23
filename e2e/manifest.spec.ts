@@ -16,7 +16,7 @@ test('反向代理要求登录时，浏览器能带着同源会话读取主屏�
         'Content-Type': 'text/html',
         'Set-Cookie': 'demoProxy=active; HttpOnly; Path=/ui/; SameSite=Lax',
       })
-      res.end(`<!doctype html><html><head>${link}</head><body>qBreeze</body></html>`)
+      res.end(`<!doctype html><html><head>${link}</head><body>微风</body></html>`)
       return
     }
     if (req.url === '/ui/manifest.webmanifest') {
@@ -43,7 +43,7 @@ test('反向代理要求登录时，浏览器能带着同源会话读取主屏�
       expect(accesses).toContain(200)
       expect(accesses).not.toContain(302)
       expect(result.url).toBe(root + 'manifest.webmanifest')
-      expect(JSON.parse(result.data || '{}')).toMatchObject({ name: 'qBreeze', display: 'standalone' })
+      expect(JSON.parse(result.data || '{}')).toMatchObject({ name: '微风', display: 'standalone' })
     }
     const declared = page.locator('link[rel="manifest"]')
     await expect(declared).toHaveAttribute('crossorigin', 'use-credentials')

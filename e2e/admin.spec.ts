@@ -13,7 +13,10 @@ const mail = {
 }
 async function enter(page: Page, name = '设置') {
   await page.goto('/')
-  if (name === '种子搜索') await btn(page, '工具').click()
+  if (name === '种子搜索') {
+    await btn(page, '设置').click()
+    await btn(page, '工具').click()
+  }
   await btn(page, name).click()
 }
 async function jar(page: Page) {
@@ -40,7 +43,7 @@ async function jar(page: Page) {
 test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true })
 test('按需加载网站 Cookie，确认后增改删，未改动的会话项和特殊字符正确写回', async ({ page }) => {
   const { state, calls } = await jar(page)
-  await expect(page.getByRole('dialog')).not.toContainText('hidden-jar-value')
+  await expect(page.locator('.page-host .panel-view:not([hidden])')).not.toContainText('hidden-jar-value')
   await btn(page, '新增 Cookie').click()
   await field(page, '域名').fill('.example.test')
   await field(page, '名称').fill('test2')
@@ -113,7 +116,7 @@ test('API 密钥默认隐藏，生成、轮换、删除均需确认且不会混�
   await expect(btn(page, '轮换密钥')).toBeVisible()
   await expect(page.locator('body')).not.toContainText('fake-key')
   await btn(page, '显示密钥').click()
-  await expect(page.getByRole('dialog')).toContainText('fake-key-1')
+  await expect(page.locator('.page-host .panel-view:not([hidden])')).toContainText('fake-key-1')
   await btn(page, '轮换密钥').click()
   await expect(page.getByRole('alertdialog')).toContainText('立即失效')
   await modal(page)
@@ -191,7 +194,9 @@ test('插件来源校验、确认与异步列表读回，防止一次确认多�
   expect(calls.some((c) => c.path === 'search/installPlugin')).toBe(false)
   await btn(page, '安装').click()
   await modal(page)
-  await expect(page.getByRole('dialog')).toContainText('本地演示插件', { timeout: 10000 })
+  await expect(page.locator('.page-host .panel-view:not([hidden])')).toContainText('本地演示插件', {
+    timeout: 10000,
+  })
   const reqs = calls.filter((c) => c.path === 'search/installPlugin')
   expect(reqs).toHaveLength(1)
   expect(new URLSearchParams(reqs[0].body).get('sources')).toBe(url)
@@ -199,7 +204,7 @@ test('插件来源校验、确认与异步列表读回，防止一次确认多�
   await btn(page, '卸载插件').click()
   await modal(page)
   await expect(btn(page, '插件 0')).toBeVisible()
-  await expect(page.getByRole('dialog')).not.toContainText('已在插件列表中确认')
+  await expect(page.locator('.page-host .panel-view:not([hidden])')).not.toContainText('已在插件列表中确认')
 })
 test('显式关闭后停止同步，切回页面也不会重复请求，允许手动重连', async ({ page }) => {
   const { calls } = await mock(page)

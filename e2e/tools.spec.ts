@@ -3,6 +3,7 @@ import { mock } from './fixture'
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 async function more(page: Page, name: string) {
   await page.goto('/')
+  await btn(page, '设置').click()
   await btn(page, '工具').click()
   await btn(page, name).click()
 }
@@ -19,7 +20,10 @@ test('新建分类不自动移动现有任务，标签保留现有分类', async
   expect(params.get('category')).toBe('电影/独立')
   expect(params.get('savePath')).toBe('/demo/film')
   expect(calls.some((c) => c.path === 'torrents/setCategory')).toBeFalsy()
-  await page.getByRole('dialog').getByRole('button', { name: '标签', exact: true }).click()
+  await page
+    .locator('.page-host .panel-view:not([hidden])')
+    .getByRole('button', { name: '标签', exact: true })
+    .click()
   await page.getByLabel('新标签').fill('作品，蓝色')
   await btn(page, '创建标签').click()
   await expect.poll(() => calls.some((c) => c.path === 'torrents/createTags')).toBe(true)
@@ -57,7 +61,7 @@ test('RSS 文件夹与订阅文章操作只使用正确的层次路径', async (
   )
   await more(page, 'RSS 订阅')
   await page.getByRole('button', { name: /小站/ }).click()
-  await expect(page.getByRole('dialog')).not.toContainText('key=private')
+  await expect(page.locator('.page-host .panel-view:not([hidden])')).not.toContainText('key=private')
   await btn(page, '标为已读').click()
   await expect.poll(() => calls.some((c) => c.path === 'rss/markAsRead')).toBe(true)
   const params = new URLSearchParams(calls.find((c) => c.path === 'rss/markAsRead')!.body)
@@ -95,7 +99,7 @@ test('搜索插件结果进入添加页，未经确认不提交下载', async ({
   await more(page, '种子搜索')
   await page.getByPlaceholder('搜索关键词').fill('Ubuntu')
   await btn(page, '开始搜索').click()
-  await expect(page.getByRole('dialog')).toContainText('Ubuntu Download')
+  await expect(page.locator('.page-host .panel-view:not([hidden])')).toContainText('Ubuntu Download')
   await btn(page, '添加搜索结果').click()
   await expect(page.getByLabel('下载链接')).toHaveValue('https://search.example/result.torrent')
   expect(calls.some((c) => c.path === 'torrents/add')).toBeFalsy()

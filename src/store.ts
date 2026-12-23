@@ -117,6 +117,17 @@ export const ui = reactive({
   confirmDanger: false,
   noticeTask: '',
 })
+export type PhonePage = 'transfers' | 'global' | 'settings'
+// Root pages and their forms share navigation state. A transient add form
+// sits above the current page and leaves its draft and scroll position intact.
+export const phonePage = computed<PhonePage>(() => {
+  const root = frames[0]?.name
+  return mobile.value && !ui.detail && (root === 'settings' || root === 'global') ? root : 'transfers'
+})
+export const showingPage = computed(
+  () => phonePage.value !== 'transfers' && !frames.some((f) => f.name === 'add'),
+)
+export const pageOrder = computed(() => ['transfers', 'global', 'settings'].indexOf(phonePage.value))
 export const all = computed(() => Array.from(db.value.torrents.values()))
 // Keep the installed configuration separate from the user's local overrides and backups.
 const siteDefaults = shallowRef<Aliases>({})
@@ -267,6 +278,14 @@ export function answer(value: boolean) {
 }
 export function open(panel: Panel, ids?: string[], command = '') {
   if (ui.panel === panel || ui.confirm) return
+  // RSS can link back to its own settings ancestor. Never mount it twice.
+  const ancestor = frames.findIndex((frame) => frame.name === panel)
+  if (ancestor >= 0) {
+    void leaveBranch(ancestor + 1, () => {
+      while (frames.length > ancestor + 1) leavePanel(false)
+    })
+    return
+  }
   if (ids) ui.actionIds = [...new Set(ids)]
   pushFrame(panel, ui.actionIds, command)
   ui.command = command
@@ -288,6 +307,36 @@ export function protectChanges(guard: () => boolean) {
   unsaved.set(id, guard)
   onScopeDispose(() => unsaved.delete(id))
 }
+async function leaveBranch(keep: number, proceed: () => void) {
+  if (ui.saving || ui.confirm) return
+  const origin = currentFrame.value
+  if (frames.slice(keep).some((f) => unsaved.get(f.id)?.())) {
+    if (!(await ask('放弃还没有保存的更改？', true))) return
+    if (origin !== currentFrame.value || ui.saving || ui.session !== 'ready') return
+  }
+  proceed()
+}
+export function switchPage(page: PhonePage) {
+  if (!mobile.value || ui.saving || ui.confirm || ui.detail || ui.selecting) return
+  if (page === phonePage.value) {
+    if (page === 'transfers') ui.scrollReset++
+    else if (subpage.value || frames.length > 1) closePanel()
+    else document.querySelector('.page-host .panel-view:not([hidden]) .panel-main')?.scrollTo(0, 0)
+    return
+  }
+  closeChoice()
+  void leaveBranch(0, () => {
+    leavePanel(true)
+    if (page !== 'transfers') open(page)
+  })
+}
+export function inspectRanked(t: Torrent) {
+  void leaveBranch(0, () => {
+    if (!db.value.torrents.has(t.hash)) return toast('任务已不在列表中')
+    leavePanel(true)
+    ui.detail = t.hash
+  })
+}
 function leavePanel(complete: boolean) {
   if (complete) frames.length = 0
   else frames.pop()
@@ -303,7 +352,11 @@ function leavePanel(complete: boolean) {
 // Only a completed operation or session change clears the whole stack.
 export function closePanel(force: boolean | Event = false) {
   if (ui.saving) return
-  if (force === true) return leavePanel(true)
+  if (force === true) {
+    // A completed child action must not discard unrelated parent form edits.
+    if (frames.slice(0, -1).some((f) => unsaved.get(f.id)?.())) return leavePanel(false)
+    return leavePanel(true)
+  }
   if (ui.confirm) return answer(false)
   if (subpage.value) {
     ui.error = ''
@@ -314,14 +367,7 @@ export function closePanel(force: boolean | Event = false) {
     ui.detail = ''
     return
   }
-  const owner = currentFrame.value
-  if (owner && unsaved.get(owner.id)?.()) {
-    void ask('放弃还没有保存的更改？', true).then((yes) => {
-      if (yes && currentFrame.value === owner) leavePanel(false)
-    })
-    return
-  }
-  leavePanel(false)
+  void leaveBranch(frames.length - 1, () => leavePanel(false))
 }
 export function dismiss() {
   if (closeChoice()) return
@@ -350,7 +396,7 @@ function forget(next: 'login' | 'stopped' = 'login') {
   answer(false)
   ui.actionIds = []
   ui.saving = false
-  closePanel(true)
+  leavePanel(true)
   ui.detail = ''
   ui.problem = ''
   ui.session = next

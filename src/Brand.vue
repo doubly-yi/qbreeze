@@ -7,6 +7,6 @@
         stroke-width="3.7"
         stroke-linecap="round"
       /></svg
-    ><span>qBreeze</span>
+    ><span>微风</span>
   </div>
 </template>

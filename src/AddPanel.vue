@@ -56,7 +56,19 @@ type Metadata = {
 const loading = ref(false),
   submitting = ref(false),
   meta = shallowRef<Metadata | null>(null),
-  priorities = ref<number[]>([])
+  priorities = ref<number[]>([]),
+  wanted = ref<boolean[]>([])
+const chosen = computed(() => {
+  const files = meta.value?.info.files ?? []
+  let count = 0,
+    size = 0
+  for (const [index, file] of files.entries()) {
+    if (!wanted.value[index]) continue
+    count++
+    size += file.length
+  }
+  return { count, size }
+})
 const previewError = ref(''),
   showAll = ref(false),
   result = ref('')
@@ -67,6 +79,7 @@ function reset() {
   previewError.value = ''
   meta.value = null
   priorities.value = []
+  wanted.value = []
   showAll.value = false
 }
 watch([urls, files], reset, { deep: true })
@@ -107,6 +120,7 @@ async function preview() {
     if (!data?.info?.files) throw new Error('尚未取得元数据，可以稍后重试或直接添加')
     meta.value = data
     priorities.value = data.info.files.map(() => 1)
+    wanted.value = data.info.files.map(() => true)
   } catch (e) {
     if (token === previewToken) previewError.value = errorText(e)
   } finally {
@@ -126,7 +140,7 @@ async function saveMeta() {
   }
 }
 async function add() {
-  if (ui.saving || loading.value || !count.value || result.value) return
+  if (ui.saving || loading.value || !count.value || result.value || (meta.value && !chosen.value.count)) return
   const params: Params = {
     category: form.category || undefined,
     tags: tags.value.join(',') || undefined,
@@ -150,7 +164,9 @@ async function add() {
     inactiveSeedingTimeLimit: form.inactiveSeedingTimeLimit,
     downloader: ui.downloader || undefined,
   }
-  const parsed = meta.value ? { source: source.value, priorities: priorities.value } : undefined
+  const parsed = meta.value
+    ? { source: source.value, priorities: priorities.value.map((value, i) => (wanted.value[i] ? value : 0)) }
+    : undefined
   let notice = '',
     id = ''
   submitting.value = true
@@ -177,7 +193,7 @@ async function add() {
     toast(notice, id)
   }
 }
-const filePriorities = numericItems(priorityOptions)
+const filePriorities = numericItems(priorityOptions).filter(([k]) => k > 0)
 </script>
 <template>
   <form @submit.prevent="add">
@@ -235,18 +251,30 @@ const filePriorities = numericItems(priorityOptions)
             </button>
           </div>
           <p v-if="db.torrents.has(meta.hash)" class="alert">已有相同哈希的任务。</p>
-          <div class="flex explain">
-            <span class="grow">{{ meta.info.files.length }} 个文件 · {{ bytes(meta.info.length) }}</span>
-            <button class="text-link" type="button" @click="priorities.fill(1)">全选</button>
-            <button class="text-link" type="button" @click="priorities.fill(0)">全不选</button>
+          <div class="flex explain preview-count">
+            <span class="grow" aria-live="polite"
+              >已选 {{ chosen.count }} / {{ meta.info.files.length }} 项 · {{ bytes(chosen.size) }}</span
+            >
+            <button class="text-link" type="button" @click="wanted.fill(true)">全选</button>
+            <button class="text-link" type="button" @click="wanted.fill(false)">全不选</button>
           </div>
           <div class="metadata-files">
-            <label class="flex" v-for="(f, i) in meta.info.files.slice(0, showAll ? undefined : 100)" :key="i">
-              <span class="grow wrap"
-                >{{ f.path }}<small class="sub"> · {{ bytes(f.length) }}</small></span
-              >
-              <Choice v-model="priorities[i]" style="width: 100px" :items="filePriorities" />
-            </label>
+            <div class="flex" v-for="(f, i) in meta.info.files.slice(0, showAll ? undefined : 100)" :key="i">
+              <label class="preview-name grow">
+                <input type="checkbox" v-model="wanted[i]" :aria-label="'选择 ' + f.path" />
+                <span class="grow wrap"
+                  >{{ f.path }}<small class="sub">{{ bytes(f.length) }}</small></span
+                >
+              </label>
+              <Choice
+                v-if="wanted[i]"
+                v-model="priorities[i]"
+                class="preview-priority"
+                :aria-label="f.path + ' 优先级'"
+                :items="filePriorities"
+              />
+              <span v-else class="sub preview-priority">不下载</span>
+            </div>
             <button
               type="button"
               class="text-link full"
@@ -356,7 +384,11 @@ const filePriorities = numericItems(priorityOptions)
       <button type="button" class="outline" :disabled="submitting" @click="closePanel">
         {{ result ? '完成' : '取消' }}
       </button>
-      <button v-if="!result" class="primary" :disabled="ui.saving || !count || loading">
+      <button
+        v-if="!result"
+        class="primary"
+        :disabled="ui.saving || !count || loading || (!!meta && !chosen.count)"
+      >
         {{ submitting ? '正在提交…' : '确认添加' }}
       </button>
     </div>
@@ -368,8 +400,28 @@ const filePriorities = numericItems(priorityOptions)
   overflow: auto;
   flex: none;
 }
+.preview-count .text-link {
+  min-height: 38px;
+}
+.preview-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.preview-name small {
+  display: block;
+  font-size: 12px;
+}
+.metadata-files .preview-priority {
+  width: 80px;
+  flex: none;
+  text-align: center;
+}
 .metadata-files .flex {
   padding-block: 5px;
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
 }
 </style>

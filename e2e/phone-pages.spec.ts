@@ -1,0 +1,71 @@
+import { test, expect, type Page } from '@playwright/test'
+import { mock } from './fixture'
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+const active = (p: Page) => p.locator('.mobile-foot [aria-current="page"]')
+test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
+test('手机三页直接切换，保留筛选、搜索和原滚动位置', async ({ page }) => {
+  await mock(page)
+  await page.goto('/')
+  await expect(active(page)).toHaveText('传输')
+  await expect(page).toHaveTitle('微风')
+  await button(page, '搜索').tap()
+  await page.locator('.search-head input').fill('mkv')
+  const scroller = page.locator('.scroller')
+  await expect(page.locator('.task').first()).toBeVisible()
+  await scroller.evaluate((el) => (el.scrollTop = 5310))
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(5310)
+  for (const [label, title] of [
+    ['全局概览', '概览'],
+    ['设置', '设置'],
+    ['全局概览', '概览'],
+  ]) {
+    await button(page, label).tap()
+    await expect(active(page)).toHaveText(title)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('.scrim')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: label, exact: true })).toBeVisible()
+    await expect(button(page, '关闭')).toHaveCount(0)
+    await expect(page.locator('.task').first()).not.toBeVisible()
+  }
+  await button(page, '传输').tap()
+  await expect(page.locator('.search-head input')).toHaveValue('mkv')
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(5310)
+  await button(page, '传输').tap()
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0)
+})
+test('设置有未保存内容时切页需确认，添加任务可独立返回', async ({ page }) => {
+  const { calls } = await mock(page)
+  await page.goto('/')
+  await button(page, '设置').tap()
+  await page.getByLabel('搜索设置').fill('默认保存路径')
+  const field = page.getByLabel('默认保存路径', { exact: true })
+  await field.fill('/demo/draft')
+  await button(page, '添加任务').tap()
+  await expect(page.getByRole('dialog', { name: '添加任务' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(field).toHaveValue('/demo/draft')
+  await button(page, '全局概览').tap()
+  await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).tap()
+  await expect(field).toHaveValue('/demo/draft')
+  await button(page, '传输').tap()
+  await page.getByRole('alertdialog').getByRole('button', { name: '确认' }).tap()
+  await expect(active(page)).toHaveText('传输')
+  expect(calls.filter((c) => c.path === 'app/setPreferences')).toHaveLength(0)
+})
+test('手机概览和设置的系统返回不会离开应用，页面无 URL 参数', async ({ page }) => {
+  await mock(page)
+  await page.goto('/')
+  const original = page.url()
+  await button(page, '全局概览').tap()
+  await button(page, '设置').tap()
+  await button(page, '工具').tap()
+  await button(page, '运行日志').tap()
+  await expect(page.getByRole('heading', { name: '运行日志' })).toBeVisible()
+  for (const name of ['工具', '设置']) {
+    await page.evaluate(() => history.back())
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  }
+  await page.evaluate(() => history.back())
+  await expect(active(page)).toHaveText('传输')
+  expect(page.url()).toBe(original)
+})

@@ -3,7 +3,7 @@ import { mock } from './fixture'
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const handle = (p: Page, name: string) => button(p, '拖动排序 ' + name)
-const labels = (p: Page) => p.getByRole('dialog').locator('.column-row label')
+const labels = (p: Page) => p.locator('.sheet .column-row label')
 async function start(page: Page) {
   await page.setViewportSize({ width: 1350, height: 810 })
   await mock(page)

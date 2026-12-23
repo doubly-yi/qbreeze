@@ -184,8 +184,8 @@ button svg {
   white-space: nowrap;
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
-  letter-spacing: -0.95px;
-  font-size: 24px;
+  letter-spacing: 0.045em;
+  font-size: 21px;
   line-height: 32px;
   font-weight: 650;
 }
@@ -423,6 +423,9 @@ button svg {
 .navitem.nav-on {
   color: var(--accent);
   font-weight: 620;
+}
+.main-plus {
+  flex: 0 0 23%;
 }
 .main-plus span {
   display: grid;

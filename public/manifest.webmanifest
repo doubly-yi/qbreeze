@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "qBreeze",
-  "short_name": "qBreeze",
+  "name": "微风",
+  "short_name": "微风",
   "description": "管理 qBittorrent 的下载与做种任务",
   "lang": "zh-CN",
   "start_url": "./",

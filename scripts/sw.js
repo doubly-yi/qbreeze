@@ -17,7 +17,7 @@ self.addEventListener('install', (event) => {
           if (url === index) {
             const html = await res.clone().text()
             const script = files.find((file) => file.endsWith('.js'))
-            if (!script || !html.includes(script) || !html.includes('<title>qBreeze</title>')) {
+            if (!script || !html.includes(script) || !html.includes('<title>微风</title>')) {
               throw new Error('Unexpected application shell')
             }
           } else if (res.headers.get('Content-Type')?.includes('text/html')) {
