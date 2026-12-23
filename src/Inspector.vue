@@ -4,7 +4,7 @@ import { Copy, Download, Ellipsis, Pause, Play, Tags, Trash2, X } from '@lucide/
 import {
   mobile,
   closeDetail,
-  fileDraft,
+  fileDirty,
   ui,
   prefs,
   cell,
@@ -205,10 +205,16 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
     <h3 class="detail-title">{{ t.name }}</h3>
   </div>
   <nav class="clean-tabs inspector-tabs" aria-label="详情分栏" v-rail="tab" ref="nav">
-    <button v-for="(v, i) of tabs" :key="v" :aria-pressed="tab === v" @click="select(i)">
+    <button
+      v-for="(v, i) of tabs"
+      :key="v"
+      :aria-pressed="tab === v"
+      :aria-description="v === '文件' && fileDirty ? '有未保存的更改' : undefined"
+      @click="select(i)"
+    >
       {{ v
       }}<span
-        v-if="v === '文件' && ui.fileDirty"
+        v-if="v === '文件' && fileDirty"
         title="文件有未应用的更改"
         aria-hidden="true"
         class="draft-mark"
@@ -283,12 +289,7 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
             </button>
           </template>
         </template>
-        <FilePanel
-          v-else-if="tab === '文件'"
-          :hash="t.hash"
-          :draft="fileDraft"
-          @dirty="ui.fileDirty = $event"
-        />
+        <FilePanel v-else-if="tab === '文件'" :hash="t.hash" />
         <SourcePanel
           v-else-if="tab === 'Tracker' || tab === 'Web 种子'"
           :key="tab"

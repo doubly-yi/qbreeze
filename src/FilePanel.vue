@@ -2,9 +2,8 @@
 import { computed, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import { ArrowUp, Ellipsis, Folder, ListChecks, Pencil, Search, X } from '@lucide/vue'
 import { api, errorText } from './api.ts'
-import { bytes, run, ui, ask } from './store.ts'
+import { bytes, run, ui, ask, fileDraft as plan } from './store.ts'
 import { entries, renamePath, type RawFile, type FileItem } from './fileTree.ts'
-import { createFileDraft, type FileDraft } from './filePlan.ts'
 import { priorityOptions } from './columns.ts'
 import { numericItems } from './choice.ts'
 import { percent, fraction } from './model.ts'
@@ -13,41 +12,29 @@ import { useSubpage } from './navigation.ts'
 import Choice from './Choice.vue'
 import LineField from './LineField.vue'
 
-const p = defineProps<{ hash: string; draft?: FileDraft }>()
-const emit = defineEmits<{ dirty: [value: boolean] }>()
-const local = createFileDraft()
-const plan = computed(() => shallowReactive(p.draft ?? local))
+const p = defineProps<{ hash: string }>()
 const priorities = numericItems(priorityOptions).filter(([value]) => value > 0)
 const expanded = ref(''),
-  more = ref(false),
-  renameError = ref(''),
-  saveFailed = ref(false)
+  more = ref(false)
 const batch = computed(() => plan.value.batch)
 const edit = computed(() => plan.value.edit)
-const editing = computed(() => {
-  if (edit.value) return edit.value.name !== edit.value.initial
-  return !!batch.value && (batch.value.selected.size > 0 || batch.value.priority !== 1)
-})
 const dirty = computed(() => plan.value.pending > 0)
-const locked = computed(() => ui.saving || plan.value.conflict)
+const locked = computed(() => ui.saving || plan.value.conflict || plan.value.batchConflict)
 const total = computed(() => plan.value.summary())
-watch(
-  () => dirty.value || editing.value,
-  (value) => {
-    emit('dirty', value)
-    if (!value) saveFailed.value = false
-  },
-  { immediate: true, flush: 'sync' },
-)
+watch(dirty, (pending) => {
+  if (!pending) plan.value.saveFailed = false
+})
 watch(
   () => edit.value?.name,
-  () => (renameError.value = ''),
+  () => {
+    if (edit.value) edit.value.error = ''
+  },
 )
 useSubpage(
   () => (edit.value ? '重命名' : batch.value ? '批量设置优先级' : ''),
   async () => {
     const draft = plan.value
-    if (editing.value && !(await ask(edit.value ? '放弃本次重命名？' : '放弃本次批量优先级调整？', true)))
+    if (draft.editing && !(await ask(edit.value ? '放弃本次重命名？' : '放弃本次批量优先级调整？', true)))
       return
     if (draft !== plan.value) return
     draft.edit = undefined
@@ -61,22 +48,12 @@ let revision = 0
 const read = (hash: string) => api.get<RawFile[]>('torrents/files', { hash })
 const { error, pending, reload } = usePoll(async () => {
   if (ui.saving) return
-  const request = revision
+  const request = revision,
+    draft = plan.value
   const files = await read(p.hash)
-  if (request === revision && !ui.saving) plan.value.update(files)
+  if (request === revision && !ui.saving && draft === plan.value && p.hash === ui.detail) draft.update(files)
 }, 7000)
 onBeforeUnmount(() => revision++)
-watch([() => p.hash, () => p.draft], ([hash, draft], [before, previous]) => {
-  revision++
-  if (hash !== before && draft === previous) {
-    Object.assign(plan.value, createFileDraft())
-  }
-  expanded.value = ''
-  more.value = false
-  saveFailed.value = false
-  renameError.value = ''
-  void reload()
-})
 watch(
   () => ui.saving,
   (saving) => {
@@ -87,25 +64,6 @@ watch([() => plan.value.dir, () => plan.value.query], () => {
   more.value = false
   expanded.value = ''
   plan.value.limit = 100
-})
-watch([plan, () => plan.value.files], ([draft, files], [previous, before]) => {
-  const active = batch.value
-  if (draft !== previous || !active?.selected.size) return
-  const old = new Map(before.map((f) => [f.index, f]))
-  active.selected = new Set(
-    files
-      .filter((f) => {
-        const was = old.get(f.index)
-        return (
-          active.selected.has(f.index) &&
-          plan.value.priority(f.index) &&
-          was?.name === f.name &&
-          was.size === f.size &&
-          was.priority === f.priority
-        )
-      })
-      .map((f) => f.index),
-  )
 })
 
 const items = computed(() => entries(plan.value.files, plan.value.dir, plan.value.query))
@@ -132,12 +90,7 @@ const rows = computed(() =>
 function choose({ target, all }: ReturnType<typeof selection>) {
   if (locked.value) return
   if (!batch.value) return plan.value.check(target, !all)
-  const next = new Set(batch.value.selected)
-  for (const id of target) {
-    if (all) next.delete(id)
-    else next.add(id)
-  }
-  batch.value.selected = next
+  plan.value.chooseBatch(target, !all)
 }
 function browse(f: FileItem) {
   if (f.folder) plan.value.dir = f.path
@@ -149,10 +102,13 @@ function up() {
 }
 function startBatch() {
   more.value = false
-  plan.value.batch = shallowReactive({ selected: new Set<number>(), priority: 1 })
+  plan.value.batch = shallowReactive({ selected: new Map<number, RawFile>(), priority: 1 })
 }
 function finishBatch(commit: boolean) {
-  if (commit && batch.value && !locked.value) plan.value.setPriority(batch.value.selected, batch.value.priority)
+  if (commit) {
+    if (!batch.value || locked.value) return
+    plan.value.setPriority(batch.value.selected.keys(), batch.value.priority)
+  }
   plan.value.batch = undefined
 }
 
@@ -168,7 +124,7 @@ async function savePriority() {
     return
   if (draft !== plan.value || hash !== p.hash || locked.value) return
   revision++
-  saveFailed.value = false
+  draft.saveFailed = false
   const verify = () => {
     if (ui.session !== 'ready' || ui.detail !== hash || draft !== plan.value) throw new Error('任务已切换')
   }
@@ -190,7 +146,7 @@ async function savePriority() {
     false,
     false,
   )
-  if (!saved && draft === plan.value && draft.pending) saveFailed.value = true
+  if (!saved && draft === plan.value && draft.pending) draft.saveFailed = true
 }
 
 function startRename(item: FileItem) {
@@ -198,33 +154,36 @@ function startRename(item: FileItem) {
   const ids = new Set(item.ids)
   const source = new Map(plan.value.files.filter((f) => ids.has(f.index)).map((f) => [f.index, f]))
   const initial = item.path.split('/').at(-1) || ''
-  plan.value.edit = shallowReactive({ item, source, initial, name: initial })
+  plan.value.edit = shallowReactive({ item, source, initial, name: initial, error: '' })
 }
 
 async function rename() {
   if (!edit.value || locked.value) return
-  const { item, source } = edit.value
+  const draft = plan.value,
+    editor = edit.value
+  const { item, source } = editor
   const hash = p.hash,
     oldPath = item.path
   let newPath: string
   try {
     newPath = renamePath(oldPath, edit.value.name)
   } catch (e) {
-    renameError.value = errorText(e)
+    editor.error = errorText(e)
     return
   }
   if (newPath === oldPath) {
     plan.value.edit = undefined
     return
   }
-  renameError.value = ''
-  const request = ++revision
+  editor.error = ''
+  // Only stale polls are tied to the component. The save belongs to this task and draft.
+  revision++
   function verifyTask() {
-    if (request !== revision || ui.session !== 'ready' || p.hash !== hash || ui.detail !== hash)
+    if (draft !== plan.value || ui.session !== 'ready' || ui.detail !== hash || draft.edit !== editor)
       throw new Error('任务已切换')
   }
   function reject(message: string): never {
-    renameError.value = message
+    editor.error = message
     throw new Error(message)
   }
   if (
@@ -233,7 +192,7 @@ async function rename() {
         verifyTask()
         const latest = await read(hash)
         verifyTask()
-        plan.value.update(latest)
+        draft.update(latest)
         if (latest.some((f) => f.name === newPath || f.name.startsWith(newPath + '/')))
           reject('同一目录下已存在这个名称，请换一个。')
         const expected = new Map<number, string>()
@@ -245,7 +204,7 @@ async function rename() {
         }
         if (!expected.size || expected.size !== source.size || source.size !== item.ids.length)
           reject('原始路径已变化，请重新选择。')
-        if (plan.value.conflict) reject('文件或优先级已变化，请取消改动后重新选择。')
+        if (draft.conflict) reject('文件或优先级已变化，请取消改动后重新选择。')
         await api.post(item.folder ? 'torrents/renameFolder' : 'torrents/renameFile', {
           hash,
           oldPath,
@@ -257,10 +216,10 @@ async function rename() {
           verifyTask()
           const list = await read(hash)
           verifyTask()
-          plan.value.update(list, expected)
+          draft.update(list, expected)
           if (list.filter((f) => expected.get(f.index) === f.name).length === expected.size) return
         }
-        renameError.value = '尚未确认重命名。请检查目标名称是否已存在、目录权限和 qB 运行日志。'
+        editor.error = '尚未确认重命名。请检查目标名称是否已存在、目录权限和 qB 运行日志。'
         throw new Error('重命名结果待核对')
       },
       '已重命名',
@@ -268,7 +227,7 @@ async function rename() {
       false,
     )
   )
-    plan.value.edit = undefined
+    draft.edit = undefined
 }
 </script>
 <template>
@@ -278,8 +237,8 @@ async function rename() {
         {{ edit.item.folder ? '目录名称' : '文件名称' }}
         <LineField v-model="edit.name" :disabled="ui.saving" required />
       </label>
-      <p v-if="renameError || plan.conflict" role="alert" class="alert">
-        {{ renameError || '文件已变化，请取消后重新选择' }}
+      <p v-if="edit.error || plan.conflict" role="alert" class="alert">
+        {{ edit.error || '文件已变化，请取消后重新选择' }}
       </p>
       <div class="pair">
         <button type="button" class="outline" :disabled="ui.saving" @click="plan.edit = undefined">取消</button>
@@ -390,9 +349,12 @@ async function rename() {
           显示更多
         </button>
       </div>
-      <footer v-if="plan.files.length || dirty" class="file-footer">
-        <p v-if="plan.conflict" role="alert">文件或优先级已变化，请取消改动后重新选择。</p>
-        <p v-else-if="saveFailed && dirty" role="alert">还有 {{ plan.pending }} 项未确认，请核对后重试。</p>
+      <footer v-if="plan.files.length || dirty || batch" class="file-footer">
+        <p v-if="plan.batchConflict" role="alert">批量选择中的文件或优先级已变化，请取消后重新选择。</p>
+        <p v-else-if="plan.conflict" role="alert">文件或优先级已变化，请取消改动后重新选择。</p>
+        <p v-else-if="plan.saveFailed && dirty" role="alert">
+          还有 {{ plan.pending }} 项未确认，请核对后重试。
+        </p>
         <div class="flex" v-if="batch">
           <span class="grow" aria-live="polite">调整 {{ batch.selected.size }} 项</span>
           <Choice class="file-level" aria-label="批量优先级" v-model="batch.priority" :items="priorities" />

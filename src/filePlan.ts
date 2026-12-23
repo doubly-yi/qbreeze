@@ -14,7 +14,7 @@ function matches(file: RawFile | undefined, original: RawFile) {
 // one task detail and can outlive the file tab, but never goes to storage.
 export class FilePlan {
   files: RawFile[] = []
-  private byId = new Map<number, RawFile>()
+  protected byId = new Map<number, RawFile>()
   private edits = new Map<number, Edit>()
 
   update(files: RawFile[], renamed?: Map<number, string>) {
@@ -163,8 +163,37 @@ export class FileDraft extends FilePlan {
   dir = ''
   query = ''
   limit = 100
-  batch?: { selected: Set<number>; priority: number }
-  edit?: { item: FileItem; source: Map<number, RawFile>; name: string; initial: string }
+  saveFailed = false
+  batch?: { selected: Map<number, RawFile>; priority: number }
+  edit?: { item: FileItem; source: Map<number, RawFile>; name: string; initial: string; error: string }
+
+  get editing() {
+    if (this.edit) return this.edit.name !== this.edit.initial
+    return !!this.batch && (this.batch.selected.size > 0 || this.batch.priority !== 1)
+  }
+
+  get batchConflict() {
+    if (!this.batch) return false
+    for (const [id, original] of this.batch.selected) {
+      const file = this.byId.get(id)
+      if (!matches(file, original) || file?.priority !== original.priority || !this.priority(id)) return true
+    }
+    return false
+  }
+
+  // Keep the identity selected by the user, even across a temporary empty poll.
+  chooseBatch(ids: Iterable<number>, add: boolean) {
+    if (!this.batch || this.batchConflict || this.conflict) return
+    const next = new Map(this.batch.selected)
+    for (const id of ids) {
+      if (!add) next.delete(id)
+      else {
+        const file = this.byId.get(id)
+        if (file && this.priority(id)) next.set(id, file)
+      }
+    }
+    this.batch.selected = next
+  }
 }
 
 export const createFileDraft = () => new FileDraft()

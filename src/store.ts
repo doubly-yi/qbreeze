@@ -7,6 +7,7 @@ import {
   onScopeDispose,
   reactive,
   ref,
+  shallowReactive,
   shallowRef,
   triggerRef,
   watch,
@@ -112,8 +113,8 @@ export const ui = reactive({
   saving: false,
   panel: null as Panel | null,
   detail: '',
+  fromRanking: false,
   detailTab: '概览',
-  fileDirty: false,
   searching: false,
   selecting: false,
   selected: new Set<string>(),
@@ -238,20 +239,22 @@ export function allFiltered() {
 }
 // Keep pending file choices only for the lifetime of the open torrent.
 // Switching detail tabs or crossing the mobile breakpoint remounts FilePanel.
-export const fileDraft = shallowRef(createFileDraft())
+const newDraft = () => shallowReactive(createFileDraft())
+export const fileDraft = shallowRef(newDraft())
+export const fileDirty = computed(() => fileDraft.value.pending > 0 || fileDraft.value.editing)
 watch(
   () => ui.detail,
-  () => {
+  (_, previous) => {
+    if (previous) ui.fromRanking = false
     ui.detailTab = '概览'
-    ui.fileDirty = false
-    fileDraft.value = createFileDraft()
+    fileDraft.value = newDraft()
   },
   { flush: 'sync' },
 )
 async function changeDetail(hash: string, before?: () => void) {
   if (ui.saving || ui.confirm) return
   const current = ui.detail
-  if (ui.fileDirty && current !== hash) {
+  if (fileDirty.value && current !== hash) {
     if (!(await ask('放弃尚未保存的文件更改？', true))) return
     await nextTick()
     if (current !== ui.detail || ui.saving || ui.session !== 'ready') return
@@ -261,7 +264,9 @@ async function changeDetail(hash: string, before?: () => void) {
   ui.detail = hash
 }
 export function closeDetail(before?: () => void) {
-  void changeDetail('', before)
+  // Choosing a facet explicitly navigates to transfers. Otherwise go back to the source page.
+  const returnToOverview = !before && mobile.value && ui.fromRanking
+  void changeDetail('', returnToOverview ? () => open('global') : before)
 }
 export function inspect(t: Torrent) {
   if (ui.selecting && mobile.value) toggleSelect(t.hash)
@@ -272,7 +277,7 @@ watch(filter, () => {
   cancelSelect()
   ui.scrollReset++
   ui.peek = ''
-  if (!ui.fileDirty) ui.detail = ''
+  if (!fileDirty.value) ui.detail = ''
 })
 watch(rows, (list) => {
   if (ui.detail && !db.value.torrents.has(ui.detail)) ui.detail = ''
@@ -375,7 +380,10 @@ export function switchPage(page: PhonePage) {
 }
 export function inspectRanked(t: Torrent) {
   void leaveBranch(0, () => {
-    void changeDetail(t.hash, () => leavePanel(true))
+    void changeDetail(t.hash, () => {
+      ui.fromRanking = phonePage.value === 'global'
+      leavePanel(true)
+    })
   })
 }
 function leavePanel(complete: boolean) {

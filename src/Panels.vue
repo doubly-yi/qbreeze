@@ -57,7 +57,7 @@ const status = computed(() =>
 )
 const root = ref<HTMLElement>()
 const hasDetail = computed(() => mobile.value && !!detail.value)
-const depth = computed(() => pageDepth.value + Number(hasDetail.value))
+const depth = computed(() => pageDepth.value + (hasDetail.value ? (ui.fromRanking ? 2 : 1) : 0))
 const title = computed(() => {
   if (subpage.value) return subpage.value.title()
   if (ui.panel === 'sites' && ui.command === 'aliases') return '站点简称'
@@ -84,7 +84,7 @@ usePageMotion(root, depth)
         {{ status }}
       </span>
       <button
-        v-if="hasDetail && !ui.panel && ui.detailTab === '文件'"
+        v-if="hasDetail && !ui.panel && !subpage && ui.detailTab === '文件'"
         class="iconbtn"
         aria-label="更多操作"
         @click="open('actions', [ui.detail])"
