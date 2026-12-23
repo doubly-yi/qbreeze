@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { ArrowDown, ArrowUp, Copy, Download, Ellipsis, Pause, Play, Tags, Trash2, X } from '@lucide/vue'
+import { Copy, Download, Ellipsis, Pause, Play, Tags, Trash2, X } from '@lucide/vue'
 import {
   mobile,
+  closeDetail,
+  fileDraft,
   ui,
   prefs,
   cell,
   site,
-  rate,
   bytes,
   command,
   open,
@@ -21,6 +22,7 @@ import { pieces } from './fileTree.ts'
 import { columns } from './columns.ts'
 import { copyText } from './clipboard.ts'
 import { usePoll } from './poll.ts'
+import TaskTrend from './TaskTrend.vue'
 import FilePanel from './FilePanel.vue'
 import SourcePanel from './SourcePanel.vue'
 import PeerPanel from './PeerPanel.vue'
@@ -33,6 +35,7 @@ const tabs = ['概览', '文件', 'Tracker', '用户', '分片', 'Web 种子']
 const { tab, select, start, move, end, cancel, enter, leave } = usePager(
   tabs,
   () => mobile.value && !ui.saving && !ui.confirm && !ui.panel,
+  ui.detailTab,
 )
 const p = defineProps<{ t: Torrent }>()
 const props = shallowRef<QSettings>({}),
@@ -49,7 +52,6 @@ const detail = computed(() => {
   return t
 })
 const stopped = computed(() => bucket(p.t.state) === 'stopped')
-const rootFields = ['uploaded', 'ratio', 'eta', 'amount_left', 'downloaded', 'added_on']
 const sections = [
   [
     '任务与来源',
@@ -73,6 +75,11 @@ const sections = [
       'size',
       'total_size',
       'completed',
+      'added_on',
+      'downloaded',
+      'uploaded',
+      'ratio',
+      'eta',
       'amount_left',
       'downloaded_session',
       'uploaded_session',
@@ -146,6 +153,13 @@ const { error, reload } = usePoll(async () => {
     availability.value = a
   }
 }, 9000)
+watch(
+  tab,
+  (value) => {
+    ui.detailTab = value
+  },
+  { flush: 'sync' },
+)
 watch(tab, () => {
   void reload()
 })
@@ -160,34 +174,45 @@ async function download() {
   }
 }
 function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
-  chooseFacet(k, v)
-  ui.detail = ''
+  closeDetail(() => chooseFacet(k, v))
 }
 </script>
 <template>
   <div v-if="!mobile" class="inspect-head">
     <h2>任务详情</h2>
-    <span class="grow" /><button class="iconbtn" aria-label="关闭" @click="ui.detail = ''">
+    <span class="grow" />
+    <button
+      v-if="tab === '文件'"
+      class="iconbtn"
+      aria-label="更多操作"
+      title="更多操作"
+      @click="open('actions', [t.hash])"
+    >
+      <Ellipsis :size="18" />
+    </button>
+    <button class="iconbtn" aria-label="关闭" @click="closeDetail()">
       <X :size="18" />
     </button>
   </div>
   <div class="detail-top">
     <div class="flex">
-      <StateLabel :state="t.state" /><span class="grow" />
+      <StateLabel :state="t.state" /><span class="sub detail-size">{{ bytes(t.size) }}</span
+      ><span class="grow" />
       <button v-if="t.sites[0]" class="detail-site" @click="selectKind('sites', t.sites[0])">
         <span class="ellipsis">{{ site(t.sites[0]) }}</span>
       </button>
     </div>
     <h3 class="detail-title">{{ t.name }}</h3>
-    <div class="flex detail-progress">
-      <span>{{ percent(t.progress) }}</span><span class="grow" />
-      <span>{{ bytes(t.completed) }} / {{ bytes(t.size) }}</span>
-    </div>
-    <div class="meter full" :class="bucket(t.state)"><i :style="{ width: percent(t.progress) }" /></div>
   </div>
   <nav class="clean-tabs inspector-tabs" aria-label="详情分栏" v-rail="tab" ref="nav">
     <button v-for="(v, i) of tabs" :key="v" :aria-pressed="tab === v" @click="select(i)">
-      {{ v }}<i v-if="tab === v" class="active-line" aria-hidden="true" />
+      {{ v
+      }}<span
+        v-if="v === '文件' && ui.fileDirty"
+        title="文件有未应用的更改"
+        aria-hidden="true"
+        class="draft-mark"
+      /><i v-if="tab === v" class="active-line" aria-hidden="true" />
     </button>
   </nav>
   <div
@@ -206,19 +231,7 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
             <h3 class="wrap copy">{{ t.name }}</h3>
             <span class="sub">{{ percent(t.progress) }} · {{ bytes(t.size) }}</span>
           </div>
-          <div class="speed-grid">
-            <div>
-              <span class="flex"><ArrowDown class="accent" :size="15" />下载速度</span
-              ><b>{{ rate(t.dlspeed) }}</b>
-            </div>
-            <div>
-              <span class="flex"><ArrowUp :size="15" style="color: var(--up)" />上传速度</span
-              ><b>{{ rate(t.upspeed) }}</b>
-            </div>
-          </div>
-          <div class="kv" v-for="k in rootFields" :key="k">
-            <span>{{ columns[k] }}</span><strong>{{ cell(t, k) }}</strong>
-          </div>
+          <TaskTrend :t="t" />
           <div class="section-label">归类与位置</div>
           <div class="kv">
             <span>分类</span
@@ -270,7 +283,12 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
             </button>
           </template>
         </template>
-        <FilePanel v-else-if="tab === '文件'" :hash="t.hash" />
+        <FilePanel
+          v-else-if="tab === '文件'"
+          :hash="t.hash"
+          :draft="fileDraft"
+          @dirty="ui.fileDirty = $event"
+        />
         <SourcePanel
           v-else-if="tab === 'Tracker' || tab === 'Web 种子'"
           :key="tab"
@@ -322,7 +340,7 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
       </div>
     </Transition>
   </div>
-  <div class="panel-actions detail-buttons">
+  <div v-if="tab !== '文件'" class="panel-actions detail-buttons">
     <button class="primary" :disabled="ui.saving" @click="command(stopped ? 'start' : 'stop', [t.hash])">
       <component :is="stopped ? Play : Pause" :size="16" />{{ stopped ? '启动任务' : '停止任务' }}
     </button>
@@ -356,7 +374,7 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
   z-index: -1;
 }
 .detail-top {
-  padding: 18px var(--pad) 10px;
+  padding: 14px var(--pad) 5px;
   flex: none;
 }
 .detail-title {
@@ -364,7 +382,7 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
   line-height: 1.5;
   font-weight: 585;
   overflow-wrap: anywhere;
-  margin: 10px 0 16px;
+  margin: 8px 0 5px;
   max-height: 14dvh;
   overflow: auto;
 }
@@ -373,17 +391,16 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
   color: var(--sub);
   max-width: 64%;
 }
-.detail-progress {
-  color: var(--sub);
+.detail-size {
   font-size: 12px;
+  white-space: nowrap;
 }
-.detail-progress > span:first-child {
-  color: var(--accent);
-  font-weight: 600;
-}
-.detail-top .meter {
-  display: block;
-  margin-top: 9px;
+.inspector-tabs .draft-mark {
+  border-radius: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  background: var(--accent);
 }
 nav.inspector-tabs {
   margin: 0 var(--pad);
@@ -407,26 +424,6 @@ nav.inspector-tabs button {
     min-width: 34px;
     font-size: 13px;
   }
-}
-.speed-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  margin-bottom: 10px;
-}
-.speed-grid > div + div {
-  border-left: 1px solid var(--line);
-  padding-left: 17px;
-}
-.speed-grid span {
-  font-size: 12.5px;
-  color: var(--sub);
-  gap: 4px;
-}
-.speed-grid b {
-  display: block;
-  margin-top: 4px;
-  font-size: 17px;
-  font-weight: 560;
 }
 .detail-tools {
   gap: 8px;

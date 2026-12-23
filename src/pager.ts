@@ -2,8 +2,8 @@ import { ref, computed, onBeforeUnmount, useTemplateRef } from 'vue'
 import { canMove, disableLeaving, glide, stopMotion } from './motion.ts'
 
 /** One live tab at a time. Drag the current page, mount its neighbour only on commit. */
-export function usePager(tabs: string[], enabled: () => boolean) {
-  const tab = ref(tabs[0])
+export function usePager(tabs: string[], enabled: () => boolean, initial = tabs[0]) {
+  const tab = ref(tabs.includes(initial) ? initial : tabs[0])
   const index = computed(() => tabs.indexOf(tab.value))
   const nav = useTemplateRef<HTMLElement>('nav')
   const body = useTemplateRef<HTMLElement>('body')

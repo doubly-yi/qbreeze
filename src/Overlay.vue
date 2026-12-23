@@ -67,6 +67,7 @@ onUnmounted(() => previous?.focus({ preventScroll: true }))
         </button>
         <h2 :key="title" class="ellipsis">{{ title }}</h2>
         <span class="grow" />
+        <slot name="trailing" v-if="!nested" />
         <button
           v-if="!nested && !page"
           class="iconbtn"

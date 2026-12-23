@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { Ellipsis } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { frames, pageDepth, subpage } from './navigation.ts'
 import { usePageMotion } from './motion.ts'
 import Inspector from './Inspector.vue'
-import { ui, closePanel, detail, mobile, type Panel, showingPage, inspectRanked } from './store.ts'
+import { speedsPaused } from './speeds.ts'
+import { ui, db, open, closePanel, detail, mobile, type Panel, showingPage, inspectRanked } from './store.ts'
 import Overlay from './Overlay.vue'
 import Filters from './Filters.vue'
 import DeletePanel from './DeletePanel.vue'
@@ -49,6 +51,10 @@ const titles: Record<Panel, string> = {
 const tall = ['settings', 'logs', 'rss', 'search', 'columns', 'filters', 'sites', 'labels', 'creator']
 const wide = ['settings', 'logs', 'rss', 'search']
 
+const states: Record<string, string> = { connected: '已连接', firewalled: '防火墙限制', disconnected: '未连接' }
+const status = computed(() =>
+  speedsPaused.value || ui.problem ? '同步中断' : (states[db.value.server.connection_status] ?? '状态未知'),
+)
 const root = ref<HTMLElement>()
 const hasDetail = computed(() => mobile.value && !!detail.value)
 const depth = computed(() => pageDepth.value + Number(hasDetail.value))
@@ -69,6 +75,23 @@ usePageMotion(root, depth)
     :tall="hasDetail || frames.some((f) => tall.includes(f.name))"
     @close="closePanel"
   >
+    <template #trailing>
+      <span
+        v-if="showingPage && ui.panel === 'global'"
+        class="page-connection"
+        :class="{ accent: status === '已连接' }"
+      >
+        {{ status }}
+      </span>
+      <button
+        v-if="hasDetail && !ui.panel && ui.detailTab === '文件'"
+        class="iconbtn"
+        aria-label="更多操作"
+        @click="open('actions', [ui.detail])"
+      >
+        <Ellipsis :size="19" />
+      </button>
+    </template>
     <div class="panel-root" ref="root">
       <div v-if="detail && mobile" class="panel-view" :hidden="!!ui.panel" :inert="!!ui.panel">
         <Inspector :key="detail.hash" :t="detail" />
@@ -104,6 +127,19 @@ usePageMotion(root, depth)
   </Overlay>
 </template>
 <style>
+.page-connection {
+  font-size: 12px;
+  color: var(--sub);
+}
+.page-connection::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  margin: 0 6px 2px;
+}
 .panel-root,
 .panel-view {
   display: flex;

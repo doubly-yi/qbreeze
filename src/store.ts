@@ -1,3 +1,5 @@
+import { recordSpeeds, resetSpeeds, breakSpeeds } from './speeds.ts'
+import { createFileDraft } from './filePlan.ts'
 import { closeChoice } from './choice.ts'
 import { computed, onScopeDispose, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
 import {
@@ -100,6 +102,8 @@ export const ui = reactive({
   saving: false,
   panel: null as Panel | null,
   detail: '',
+  detailTab: '概览',
+  fileDirty: false,
   searching: false,
   selecting: false,
   selected: new Set<string>(),
@@ -220,16 +224,42 @@ export function allFiltered() {
   ui.selected = new Set(ui.selected.size === rows.value.length ? [] : rows.value.map((t) => t.hash))
   ui.selecting = mobile.value || ui.selected.size > 0
 }
+// Keep pending file choices only for the lifetime of the open torrent.
+// Switching detail tabs or crossing the mobile breakpoint remounts FilePanel.
+export const fileDraft = shallowRef(createFileDraft())
+watch(
+  () => ui.detail,
+  () => {
+    ui.detailTab = '概览'
+    ui.fileDirty = false
+    fileDraft.value = createFileDraft()
+  },
+  { flush: 'sync' },
+)
+async function changeDetail(hash: string, before?: () => void) {
+  if (ui.saving || ui.confirm) return
+  const current = ui.detail
+  if (ui.fileDirty && current !== hash) {
+    if (!(await ask('放弃尚未应用的文件选择和优先级更改？', true))) return
+    if (current !== ui.detail || ui.saving || ui.session !== 'ready') return
+  }
+  if (hash && !db.value.torrents.has(hash)) return toast('任务已不在列表中')
+  before?.()
+  ui.detail = hash
+}
+export function closeDetail(before?: () => void) {
+  void changeDetail('', before)
+}
 export function inspect(t: Torrent) {
   if (ui.selecting && mobile.value) toggleSelect(t.hash)
   else if (ui.peek) ui.peek = ''
-  else ui.detail = ui.detail === t.hash ? '' : t.hash
+  else void changeDetail(ui.detail === t.hash ? '' : t.hash)
 }
 watch(filter, () => {
   cancelSelect()
   ui.scrollReset++
   ui.peek = ''
-  ui.detail = ''
+  if (!ui.fileDirty) ui.detail = ''
 })
 watch(rows, (list) => {
   if (ui.detail && !db.value.torrents.has(ui.detail)) ui.detail = ''
@@ -262,7 +292,7 @@ export async function viewAdded() {
   }
   ui.notice = ''
   ui.noticeTask = ''
-  ui.detail = id
+  await changeDetail(id)
 }
 let resolveAsk: ((answer: boolean) => void) | null = null
 export function ask(message: string, danger = false) {
@@ -332,9 +362,7 @@ export function switchPage(page: PhonePage) {
 }
 export function inspectRanked(t: Torrent) {
   void leaveBranch(0, () => {
-    if (!db.value.torrents.has(t.hash)) return toast('任务已不在列表中')
-    leavePanel(true)
-    ui.detail = t.hash
+    void changeDetail(t.hash, () => leavePanel(true))
   })
 }
 function leavePanel(complete: boolean) {
@@ -363,18 +391,15 @@ export function closePanel(force: boolean | Event = false) {
     subpage.value.back()
     return
   }
-  if (!ui.panel) {
-    ui.detail = ''
-    return
-  }
+  if (!ui.panel) return closeDetail()
   void leaveBranch(frames.length - 1, () => leavePanel(false))
 }
 export function dismiss() {
   if (closeChoice()) return
   if (ui.confirm) answer(false)
   else if (ui.panel || subpage.value) closePanel()
+  else if (ui.detail) closeDetail()
   else if (ui.selecting) cancelSelect()
-  else if (ui.detail) ui.detail = ''
   else if (ui.searching || filter.text) {
     ui.searching = false
     filter.text = ''
@@ -390,6 +415,7 @@ function forget(next: 'login' | 'stopped' = 'login') {
   ui.noticeTask = ''
   clearTimeout(timer)
   db.value = emptyData()
+  resetSpeeds()
   prefs.value = {}
   cancelSelect()
   clearFilter()
@@ -438,6 +464,7 @@ async function poll(id: number) {
       ui.apiVersion = version
     }
     merge(db.value, snap)
+    if (!document.hidden) recordSpeeds(db.value)
     triggerRef(db)
     ui.problem = ''
     ui.session = 'ready'
@@ -447,6 +474,7 @@ async function poll(id: number) {
       forget()
       return
     }
+    breakSpeeds()
     ui.problem = errorText(e)
     if (ui.session !== 'ready') ui.session = 'offline'
   } finally {
@@ -570,12 +598,17 @@ export function connect() {
   void refresh()
   document.addEventListener('visibilitychange', () => {
     clearTimeout(timer)
-    if (!document.hidden && canPoll()) void refresh(true)
+    if (document.hidden) breakSpeeds()
+    else if (canPoll()) void refresh(true)
   })
+  window.addEventListener('offline', breakSpeeds)
   window.addEventListener('online', () => {
     if (canPoll()) void refresh(true)
   })
   window.addEventListener('pageshow', (e) => {
-    if (e.persisted && canPoll()) void refresh(true)
+    if (e.persisted && canPoll()) {
+      breakSpeeds()
+      void refresh(true)
+    }
   })
 }
