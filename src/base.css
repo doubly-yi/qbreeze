@@ -139,6 +139,14 @@ svg {
 button svg {
   pointer-events: none;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
 .hidden,
 [hidden] {
   display: none !important;
@@ -222,6 +230,10 @@ button svg {
   min-height: 53px;
   padding: 0 calc(var(--side) - 6px) 0 calc(var(--side) - 1px);
   gap: 4px;
+}
+.phone-speeds {
+  height: 44px;
+  container-type: inline-size;
 }
 .select-trigger {
   font-size: 15px;
@@ -499,18 +511,44 @@ button svg {
 }
 .task-body {
   flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  align-items: center;
+  gap: 3.5px 12px;
+}
+.main-line {
+  grid-column: 1 / -1;
+  display: flex;
+  min-width: 0;
+}
+.task-flow {
+  grid-column: 2;
+  grid-row: 2 / 4;
+  min-width: 90px;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  gap: 4px;
+  align-items: flex-end;
+  color: var(--sub);
+  font-size: 12.5px;
+  line-height: 18px;
 }
-.main-line,
-.meta-line,
-.stat-line {
-  display: flex;
+.task-flow b {
+  display: inline-flex;
   align-items: center;
-  gap: 11px;
-  min-width: 0;
+  gap: 3px;
+  font-size: 14px;
+  letter-spacing: -0.1px;
+}
+.down .task-flow b {
+  color: var(--accent);
+}
+.seed .task-flow b {
+  color: var(--up);
+}
+.error .task-flow {
+  color: var(--danger);
+  font-weight: 550;
 }
 .filename {
   flex: 1;
@@ -532,12 +570,10 @@ button svg {
   flex: none;
 }
 .c1,
-.percent,
-.st-1 .nums {
+.percent {
   color: var(--accent);
 }
-.c2,
-.st-2 .nums {
+.c2 {
   color: var(--up);
 }
 .c3,
@@ -548,75 +584,59 @@ button svg {
   color: var(--danger);
 }
 .metadata,
-.metrics,
-.seeding-stats,
-.eta,
-.nums {
-  display: inline-flex;
+.stat-line {
+  display: flex;
   align-items: center;
   white-space: nowrap;
   min-width: 0;
 }
 .metadata {
-  line-height: 17px;
-  font-size: 12.4px;
+  line-height: 19px;
+  font-size: 12.5px;
   color: var(--sub);
   overflow: hidden;
-  max-width: 100%;
 }
-.metadata .ico {
-  margin-right: 5px;
-  color: var(--quiet);
+.metadata b,
+.tag-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .metadata b {
-  font-weight: 550;
+  font-weight: 540;
   color: var(--body);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 0 1 auto;
 }
-.metadata .tag-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 0 3 auto;
+.tag-text {
+  flex: none;
+  max-width: 30%;
 }
-.sizetxt {
+.sizetxt,
+.eta {
   flex: none;
 }
 .stat-line {
-  color: var(--body);
-  font-size: 12.8px;
+  color: var(--sub);
+  font-size: 12.3px;
   min-height: 18px;
-  align-items: center;
-  gap: 12px;
+  gap: 9px;
+}
+.stat-line b {
+  font-weight: 500;
 }
 .stat-line > b {
-  font-weight: 570;
+  font-size: 12.5px;
 }
-.stat-line .percent {
-  font-size: 13.2px;
-}
-.st-2 .stat-line > b {
-  color: var(--up);
-}
-.eta {
-  gap: 4px;
-  color: var(--sub);
-}
-.nums {
-  gap: 3px;
-  font-weight: 575;
+.stat-line .meter {
+  height: 2.5px;
 }
 .seeding-stats {
-  gap: 17px;
-  color: var(--sub);
+  gap: 18px;
+}
+.seeding-stats span:first-child {
+  flex: 0 1 93px;
 }
 .seeding-stats b {
   color: var(--body);
-  font-weight: 550;
-}
-.st-1 .stat-line {
-  gap: 10px;
 }
 .meter {
   height: 3px;

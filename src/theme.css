@@ -39,8 +39,7 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--accent);
 }
 .seed .status,
-.status.seed,
-.seed .nums {
+.status.seed {
   color: var(--up);
 }
 .stopped .status,
@@ -71,24 +70,6 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .task {
   padding-block: 0;
-}
-.task .down .stat-line,
-.down .stat-line {
-  gap: 10px;
-}
-.stopped .stat-line,
-.busy .stat-line {
-  color: var(--sub);
-}
-.touch .metadata {
-  width: 100%;
-}
-.tag-text,
-.metadata b {
-  min-width: 0;
-}
-.seeding-stats {
-  flex: none;
 }
 .active-filters .applied {
   max-width: min(70vw, 340px);
@@ -955,11 +936,21 @@ html[data-fixed-scale] .sheet textarea.line-field {
   .task {
     gap: 9px;
   }
+  .task-body {
+    column-gap: 9px;
+  }
+  .task-flow {
+    min-width: 82px;
+    font-size: 12px;
+  }
+  .task-flow b {
+    font-size: 13px;
+  }
   .stat-line {
     font-size: 12px;
     gap: 8px;
   }
-  .stat-line .percent {
+  .stat-line > b {
     font-size: 12px;
   }
   .metadata {
@@ -991,11 +982,18 @@ html[data-fixed-scale] .sheet textarea.line-field {
   .task {
     gap: 7px;
   }
-  .main-line {
-    gap: 5px;
+  .task-body {
+    column-gap: 6px;
+  }
+  .task-flow {
+    min-width: 74px;
+  }
+  .task-flow b {
+    gap: 2px;
+    font-size: 12px;
   }
   .stat-line,
-  .stat-line .percent,
+  .stat-line > b,
   .metadata {
     font-size: 11.5px;
   }

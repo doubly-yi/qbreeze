@@ -13,10 +13,12 @@ import {
   number,
   options,
   phonePage,
+  switchPage,
   pageOrder,
 } from './store.ts'
 import Brand from './Brand.vue'
 import SearchBox from './SearchBox.vue'
+import SpeedSummary from './SpeedSummary.vue'
 import ActiveFilters from './ActiveFilters.vue'
 import VirtualList from './VirtualList.vue'
 import MobileTask from './MobileTask.vue'
@@ -44,7 +46,16 @@ const list = ref<InstanceType<typeof VirtualList>>()
         </button>
       </div>
       <div v-else class="mobile-head">
-        <Brand /><span class="grow" />
+        <Brand />
+        <button
+          class="phone-speeds grow"
+          aria-label="查看速度概览"
+          aria-describedby="phone-rates"
+          :disabled="ui.saving"
+          @click="switchPage('global')"
+        >
+          <SpeedSummary id="phone-rates" inline />
+        </button>
         <button class="iconbtn" aria-label="搜索" @click="ui.searching = true"><Search :size="21" /></button>
         <button
           class="textbtn select-trigger"

@@ -1,17 +1,43 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue'
-import { Check, Clock3, Globe, Pause, Play } from '@lucide/vue'
-import { bucket, eta, fraction, percent, type Torrent } from './model.ts'
+import { ArrowDown, ArrowUp, Check, Pause, Play } from '@lucide/vue'
+import { bucket, eta, fraction, percent, stateLabel, type Torrent } from './model.ts'
 import { bytes, rate, inspect, toggleSelect, ui, site, command, filter } from './store.ts'
 import { onPinch } from './viewport.ts'
+import { speedsPaused } from './speeds.ts'
 import TitleText from './TitleText.vue'
-import StateLabel from './StateLabel.vue'
 const p = defineProps<{ t: Torrent }>()
 const kind = computed(() => bucket(p.t.state))
+const hasMetadata = computed(
+  () => p.t.has_metadata !== false && p.t.state !== 'metaDL' && p.t.state !== 'forcedMetaDL',
+)
+const known = (value: number) => Number.isFinite(value) && value >= 0
 const complete = computed(() => kind.value === 'seed' || (kind.value !== 'down' && p.t.progress >= 1))
 const stopped = computed(() => kind.value === 'stopped')
 const primarySite = computed(() => p.t.sites.find((s) => filter.sites.includes(s)) || p.t.sites[0])
-const primaryTag = computed(() => p.t.labels.find((s) => filter.labels.includes(s)) || p.t.labels[0])
+const siteName = computed(() => (primarySite.value ? site(primarySite.value) : '无站点'))
+const primaryTag = computed(() => {
+  const { labels, category } = p.t
+  const distinct = (label: string) => label.toLowerCase() !== siteName.value.toLowerCase()
+  if (!labels.length) return category && distinct(category) ? category : ''
+  return labels.find((s) => filter.labels.includes(s) && distinct(s)) || labels.find(distinct)
+})
+const movingRate = computed(() => {
+  if (speedsPaused.value || !hasMetadata.value) return ''
+  const n = kind.value === 'down' ? p.t.dlspeed : kind.value === 'seed' ? p.t.upspeed : 0
+  return Number.isFinite(n) && n > 0 ? rate(n) : ''
+})
+const showState = computed(
+  () => !movingRate.value || !['downloading', 'uploading', 'stalledUP'].includes(p.t.state),
+)
+const remaining = computed(() => {
+  const t = p.t
+  if (kind.value === 'down' && movingRate.value && t.eta > 0) {
+    const time = eta(t.eta)
+    if (time !== '∞') return '剩 ' + time
+  }
+  return known(t.amount_left) && t.amount_left > 0 ? '剩余 ' + bytes(t.amount_left) : ''
+})
 const chosen = computed(() => ui.selected.has(p.t.hash))
 let timer: ReturnType<typeof setTimeout>,
   origin: Touch | undefined,
@@ -96,41 +122,37 @@ onUnmounted(() => clearTimeout(timer))
         ><Check v-if="chosen" :size="14"
       /></span>
       <span class="task-body">
-        <span class="main-line"><TitleText :name="t.name" /><StateLabel :state="t.state" /></span>
-        <span class="meta-line">
-          <span class="metadata">
-            <Globe class="ico" :size="13" />
-            <b
-              >{{ primarySite ? site(primarySite) : '无站点'
-              }}{{ t.sites.length > 1 ? ' +' + (t.sites.length - 1) : '' }}</b
-            >
-            <template v-if="primaryTag || t.category"
-              ><i class="dot">·</i
-              ><span class="tag-text"
-                >{{ primaryTag || t.category
-                }}{{ t.labels.length > 1 ? ' +' + (t.labels.length - 1) : '' }}</span
-              ></template
-            >
+        <span class="main-line"><TitleText :name="t.name" /></span>
+        <span class="metadata">
+          <b>{{ siteName }}</b>
+          <template v-if="primaryTag">
+            <i class="dot">·</i><span class="tag-text">{{ primaryTag }}</span>
+          </template>
+          <template v-if="hasMetadata && known(t.size) && t.size > 0">
             <i class="dot">·</i><span class="sizetxt">{{ bytes(t.size) }}</span>
-          </span>
+          </template>
         </span>
-        <span v-if="complete" class="stat-line">
-          <b class="nums">{{ rate(t.upspeed) }}</b><span class="grow" />
-          <span class="seeding-stats"
-            ><span
-              >已传 <b>{{ bytes(t.uploaded) }}</b></span
-            ><span
-              >分享率 <b>{{ fraction(t.ratio) }}</b></span
-            ></span
+        <span class="task-flow">
+          <span :class="{ 'sr-only': !showState }">{{ stateLabel(t.state) }}</span>
+          <b v-if="movingRate">
+            <component :is="kind === 'down' ? ArrowDown : ArrowUp" :size="14" aria-hidden="true" />
+            {{ movingRate }}
+          </b>
+        </span>
+        <span v-if="complete && (known(t.uploaded) || known(t.ratio))" class="stat-line seeding-stats">
+          <span v-if="known(t.uploaded)"
+            >已传 <b>{{ bytes(t.uploaded) }}</b></span
+          >
+          <span v-if="known(t.ratio)"
+            >分享率 <b>{{ fraction(t.ratio) }}</b></span
           >
         </span>
-        <span v-else class="stat-line">
-          <b :class="{ percent: kind === 'down' }">{{ percent(t.progress) }}</b>
-          <span class="meter"><i :style="{ width: percent(t.progress) }" /></span>
-          <template v-if="kind === 'down'">
-            <b>{{ rate(t.dlspeed) }}</b><span class="eta"><Clock3 :size="12" />{{ eta(t.eta) }}</span>
+        <span v-else-if="!complete && hasMetadata && (known(t.progress) || remaining)" class="stat-line">
+          <template v-if="known(t.progress)">
+            <b :class="{ percent: kind === 'down' }">{{ percent(t.progress) }}</b>
+            <span class="meter"><i :style="{ width: percent(t.progress) }" /></span>
           </template>
-          <span v-else class="eta">剩余 {{ bytes(t.amount_left) }}</span>
+          <span v-if="remaining" class="eta">{{ remaining }}</span>
         </span>
       </span>
     </button>
