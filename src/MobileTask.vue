@@ -3,6 +3,7 @@ import { ref, computed, onUnmounted } from 'vue'
 import { Check, Clock3, Globe, Pause, Play } from '@lucide/vue'
 import { bucket, eta, fraction, percent, type Torrent } from './model.ts'
 import { bytes, rate, inspect, toggleSelect, ui, site, command, filter } from './store.ts'
+import { onPinch } from './viewport.ts'
 import TitleText from './TitleText.vue'
 import StateLabel from './StateLabel.vue'
 const p = defineProps<{ t: Torrent }>()
@@ -13,19 +14,25 @@ const primarySite = computed(() => p.t.sites.find((s) => filter.sites.includes(s
 const primaryTag = computed(() => p.t.labels.find((s) => filter.labels.includes(s)) || p.t.labels[0])
 const chosen = computed(() => ui.selected.has(p.t.hash))
 let timer: ReturnType<typeof setTimeout>,
-  x = 0,
-  y = 0,
+  origin: Touch | undefined,
   start = 0,
   suppress = false
 const offset = ref<number>()
 const peek = computed(() => ui.peek === p.t.hash)
-function begin(e: TouchEvent) {
+function cancel() {
+  if (!origin) return
   clearTimeout(timer)
+  origin = undefined
   offset.value = undefined
+  suppress = true
+}
+onPinch(cancel)
+function begin(e: TouchEvent) {
+  cancel()
+  if (e.touches.length !== 1) return
   suppress = false
-  if (ui.selecting || e.touches.length !== 1) return
-  x = e.touches[0].clientX
-  y = e.touches[0].clientY
+  if (ui.selecting) return
+  origin = e.touches[0]
   start = peek.value ? -76 : 0
   timer = setTimeout(() => {
     suppress = true
@@ -33,22 +40,26 @@ function begin(e: TouchEvent) {
   }, 500)
 }
 function move(e: TouchEvent) {
-  if (e.touches.length !== 1 || ui.selecting) {
-    clearTimeout(timer)
-    return
-  }
-  const dx = e.touches[0].clientX - x,
-    dy = e.touches[0].clientY - y
+  if (!origin) return
+  const point = e.touches[0]
+  if (e.touches.length !== 1 || point.identifier !== origin.identifier || ui.selecting) return cancel()
+  const dx = point.clientX - origin.clientX,
+    dy = point.clientY - origin.clientY
   if (Math.abs(dy) + Math.abs(dx) > 7) clearTimeout(timer)
   if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) {
     suppress = true
     offset.value = Math.min(0, Math.max(-76, start + dx))
   }
 }
-function finish() {
+function finish(e: TouchEvent) {
+  if (!origin || e.touches.length || e.changedTouches[0]?.identifier !== origin.identifier) return cancel()
   clearTimeout(timer)
+  origin = undefined
   if (offset.value !== undefined) ui.peek = offset.value < -35 ? p.t.hash : ''
   offset.value = undefined
+}
+function pointerDown(e: PointerEvent) {
+  if (e.pointerType === 'mouse') suppress = false
 }
 function click(e: MouseEvent) {
   if (suppress && e.detail) {
@@ -72,12 +83,13 @@ onUnmounted(() => clearTimeout(timer))
       class="task"
       :class="{ selected: chosen }"
       :style="offset === undefined ? {} : { transform: 'translateX(' + offset + 'px)', transition: 'none' }"
+      @pointerdown="pointerDown"
       @click="click"
       @contextmenu.prevent
       @touchstart.passive="begin"
       @touchmove.passive="move"
       @touchend.passive="finish"
-      @touchcancel="finish"
+      @touchcancel.passive="cancel"
       :aria-pressed="ui.selecting ? chosen : undefined"
     >
       <span class="check" v-if="ui.selecting" :class="{ checked: chosen }"

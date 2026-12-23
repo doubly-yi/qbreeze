@@ -2,22 +2,27 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ChevronLeft, X } from '@lucide/vue'
 import { ui, pageOrder } from './store.ts'
+import { onPinch } from './viewport.ts'
 import { vShift } from './motion.ts'
 const p = defineProps<{ title: string; page?: boolean; tall?: boolean; wide?: boolean; nested: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const box = ref<HTMLElement>()
 const previous = document.activeElement as HTMLElement | null
 let start: Touch | undefined
+onPinch(() => {
+  start = undefined
+})
 function down(e: TouchEvent) {
   if (p.page) return
   start = e.touches.length === 1 ? e.touches[0] : undefined
 }
 function up(e: TouchEvent) {
-  if (!start) return
-  const point = e.changedTouches[0]
-  const dy = point.clientY - start.clientY
-  if (dy > 75 && dy > Math.abs(point.clientX - start.clientX) * 1.4) emit('close')
+  const origin = start
   start = undefined
+  const point = e.changedTouches[0]
+  if (!origin || e.touches.length || !point || point.identifier !== origin.identifier) return
+  const dy = point.clientY - origin.clientY
+  if (dy > 75 && dy > Math.abs(point.clientX - origin.clientX) * 1.4) emit('close')
 }
 function trap(e: KeyboardEvent) {
   if (p.page || e.key !== 'Tab' || !box.value) return

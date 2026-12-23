@@ -13,7 +13,7 @@ async function changeVisibleArea(page: Page, height: number, offset = 0, scale =
     { height, offset, scale },
   )
 }
-test('模拟软键盘收起和弹出，表单按钮跟随可视区域，缩放仍交给浏览器', async ({ page }) => {
+test('模拟软键盘收起和弹出，表单按钮跟随可视区域，系统强制缩放不被误判为键盘', async ({ page }) => {
   await mock(page)
   await page.goto('/')
   await page.getByRole('button', { name: '添加任务', exact: true }).click()

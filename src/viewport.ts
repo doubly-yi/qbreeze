@@ -1,8 +1,56 @@
 import { onMounted, onUnmounted, watch } from 'vue'
 import { mobile } from './store.ts'
 
+// Each finger can land on a different component. Cancel the first gesture
+// even when its element never receives the other finger's touchstart.
+const interruptions = new Set<() => void>()
+export function onPinch(cancel: () => void) {
+  interruptions.add(cancel)
+  onUnmounted(() => interruptions.delete(cancel))
+}
+
+function usePhoneScale() {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name=viewport]')
+  if (!meta || (!navigator.maxTouchPoints && !matchMedia('(pointer: coarse)').matches)) return
+  const base = meta.content
+  watch(
+    mobile,
+    (phone, _, cleanup) => {
+      if (!phone) return
+      const root = document.documentElement
+      root.setAttribute('data-fixed-scale', '')
+      // WebKit uses the authored limits for focus zoom, but can still
+      // deliver pinch gestures. Leave ordinary taps and scrolling native.
+      meta.content = base + ',minimum-scale=1,maximum-scale=1,user-scalable=no'
+      const active = { capture: true, passive: false }
+      function prevent(e: Event) {
+        if (e.cancelable) e.preventDefault()
+      }
+      function interrupt(e: Event) {
+        prevent(e)
+        for (const cancel of interruptions) cancel()
+      }
+      function start(e: TouchEvent) {
+        if (e.touches.length > 1) interrupt(e)
+      }
+      document.addEventListener('touchstart', start, active)
+      document.addEventListener('gesturestart', interrupt, active)
+      document.addEventListener('gesturechange', prevent, active)
+      cleanup(() => {
+        document.removeEventListener('touchstart', start, true)
+        document.removeEventListener('gesturestart', interrupt, true)
+        document.removeEventListener('gesturechange', prevent, true)
+        root.removeAttribute('data-fixed-scale')
+        meta.content = base
+      })
+    },
+    { immediate: true, flush: 'sync' },
+  )
+}
+
 /** iOS may move the visual viewport without resizing a fixed sheet when the keyboard opens. */
 export function useViewport() {
+  usePhoneScale()
   const viewport = window.visualViewport
   if (!viewport) return
   const root = document.documentElement

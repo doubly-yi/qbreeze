@@ -58,16 +58,19 @@ input[type='search']::-webkit-search-cancel-button {
 .error .meter i {
   background: var(--danger);
 }
+/* Cover nested scrollers and teleported menus without overriding the
+   more specific pan-y swipe surfaces or column drag handles. */
+:where(html[data-fixed-scale], html[data-fixed-scale] *),
+:where(html[data-fixed-scale]) button {
+  touch-action: pan-x pan-y;
+}
 .swipe-wrap,
 .task {
   height: var(--row-phone);
+  touch-action: pan-y;
 }
 .task {
   padding-block: 0;
-  touch-action: pan-y pinch-zoom;
-}
-.swipe-wrap {
-  touch-action: pan-y pinch-zoom;
 }
 .task .down .stat-line,
 .down .stat-line {
@@ -840,16 +843,20 @@ summary {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-/* Preserve the 16px focus size on iOS without enlarging the surrounding form. */
-@supports (-webkit-touch-callout: none) {
-  .touch .sheet .control:not(.choice-button),
-  .touch .search-box input {
-    font-size: 16px;
-    zoom: 0.875;
-  }
-  .touch .sheet .control:not(textarea, .choice-button) {
-    min-height: 51px;
-  }
+/* Set the edit font before focus. Preserve the visual size of dense
+   controls and leave the login fields at full size. */
+html[data-fixed-scale] :is(input:not([type='checkbox'], [type='radio'], [type='file']), textarea, select) {
+  font-size: 16px;
+}
+html[data-fixed-scale] .sheet :is(input.control:not([type='file']), textarea.control),
+html[data-fixed-scale] .search-box input {
+  zoom: 0.875;
+}
+html[data-fixed-scale] .sheet :is(input.control:not([type='file']), textarea.line-field) {
+  min-height: 51px;
+}
+html[data-fixed-scale] .sheet textarea.line-field {
+  max-height: 170px;
 }
 .touch .scrim:not(.confirm-layer) {
   align-items: flex-end;

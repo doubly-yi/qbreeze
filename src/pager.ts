@@ -1,4 +1,5 @@
 import { ref, computed, onBeforeUnmount, useTemplateRef } from 'vue'
+import { onPinch } from './viewport.ts'
 import { canMove, disableLeaving, glide, stopMotion } from './motion.ts'
 
 /** One live tab at a time. Drag the current page, mount its neighbour only on commit. */
@@ -88,6 +89,7 @@ export function usePager(tabs: string[], enabled: () => boolean, initial = tabs[
     tracking = null
     if (offset) restore()
   }
+  onPinch(cancel)
   function start(e: TouchEvent) {
     cancel()
     if (!enabled() || e.touches.length !== 1 || !body.value || body.value.querySelector('form')) return
@@ -128,7 +130,14 @@ export function usePager(tabs: string[], enabled: () => boolean, initial = tabs[
   }
   function end(e: TouchEvent) {
     const t = e.changedTouches[0]
-    if (!tracking || !tracking.horizontal || !t || t.identifier !== tracking.id || !body.value) {
+    if (
+      !tracking ||
+      !tracking.horizontal ||
+      e.touches.length ||
+      !t ||
+      t.identifier !== tracking.id ||
+      !body.value
+    ) {
       cancel()
       return
     }

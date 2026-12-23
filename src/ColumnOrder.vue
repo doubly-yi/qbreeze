@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, GripVertical } from '@lucide/vue'
+import { onPinch } from './viewport.ts'
 import { columns, defaultColumns } from './columns.ts'
 import { closePanel, mobile, options, protectChanges } from './store.ts'
 
@@ -177,6 +178,7 @@ watch([query, draft], () => {
 watch(query, () => {
   if (list.value) list.value.scrollTop = 0
 })
+onPinch(cancel)
 onBeforeUnmount(cancel)
 
 function reset() {

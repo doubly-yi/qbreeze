@@ -363,7 +363,9 @@ function selectKind(k: 'sites' | 'labels' | 'categories', v: string) {
   min-height: 0;
   overflow: hidden;
   isolation: isolate;
-  touch-action: pan-y pinch-zoom;
+}
+.touch .detail-pages {
+  touch-action: pan-y;
 }
 .detail-pages > .panel-main {
   position: absolute;
