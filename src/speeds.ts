@@ -1,10 +1,11 @@
 import { readonly, ref, shallowRef, triggerRef } from 'vue'
 import { bucket, type Data, type Torrent } from './model.ts'
 
-// All torrents share poll times and discontinuities. At the fastest 1 s polling
-// interval each needs at most 301 pairs. Idle torrents need no array at all.
-const taskSlots = 301
-type Frame = { time: number; slot: number; gap: boolean; down: number; up: number }
+const windowMs = 60_000
+// One automatic poll per second plus room for manual refreshes. Only torrents
+// that have had traffic or unknown rates need a buffer.
+const slots = 121
+type Frame = { time: number; slot: number; down: number; up: number }
 type History = { since: number; values?: Float64Array }
 const frames = shallowRef<Frame[]>([])
 const tasks = new Map<string, History>()
@@ -24,22 +25,22 @@ export function breakSpeeds() {
 
 export function recordSpeeds(data: Data, now = Date.now()) {
   if (!Number.isFinite(now)) return
-  const last = frames.value.at(-1)
-  if (last && now < last.time) resetSpeeds()
+  const previous = frames.value.at(-1)
+  // A normal poll can be 30 s apart. Restart on a real interruption or a
+  // longer suspension where the browser never sent a visibility event.
+  if (paused.value || (previous && (now < previous.time || now - previous.time > 45_000))) resetSpeeds()
   const list = frames.value
+  const last = list.at(-1)
   const sameTime = last?.time === now
-  const slot = sameTime ? last.slot : ((last?.slot ?? -2) + 2) % (taskSlots * 2)
-  // Allow a 30 s refresh preference and request latency, but never join a long suspension.
-  const gap = paused.value || (sameTime ? last.gap : !!last && now - last.time > 45000)
+  const slot = sameTime ? last.slot : ((last?.slot ?? -2) + 2) % (slots * 2)
   if (sameTime) list.pop()
   list.push({
     time: now,
     slot,
-    gap,
     down: measured(data.server.dl_info_speed),
     up: measured(data.server.up_info_speed),
   })
-  while (list.length > 901 || list[0].time < now - 900000) list.shift()
+  while (list.length > slots || list[0].time < now - windowMs) list.shift()
   for (const hash of tasks.keys()) if (!data.torrents.has(hash)) tasks.delete(hash)
   for (const [hash, t] of data.torrents) {
     let h = tasks.get(hash)
@@ -48,42 +49,31 @@ export function recordSpeeds(data: Data, now = Date.now()) {
       tasks.set(hash, h)
     }
     if (!h.values && t.dlspeed === 0 && t.upspeed === 0) continue
-    h.values ??= new Float64Array(taskSlots * 2)
+    h.values ??= new Float64Array(slots * 2)
     h.values[slot] = measured(t.dlspeed)
     h.values[slot + 1] = measured(t.upspeed)
   }
-  paused.value = false
   triggerRef(frames)
 }
 
 export type Trace = [time: number, speed: number][]
 
-/** Only materialize paths for charts that are actually visible. Missing samples
- * split their direction independently. A single measurement stays a single dot. */
-export function speedPlot(hash?: string, minutes: 5 | 15 = 15) {
+/** Each direction shows only its latest uninterrupted series. An unknown
+ * rate resets that line without losing real zeroes or the other direction. */
+export function speedPlot(hash?: string) {
   const list = frames.value
-  const to = list.at(-1)?.time ?? 0
   const task = hash ? tasks.get(hash) : undefined
-  const plot = { from: to, to, down: [] as Trace[], up: [] as Trace[] }
+  const plot = { to: list.at(-1)?.time ?? 0, down: [] as Trace, up: [] as Trace }
   if (hash && !task) return plot
-  const start = Math.max(task?.since ?? -Infinity, to - (task ? 5 : minutes) * 60000)
-  let down: Trace | undefined, up: Trace | undefined
-  for (let i = task ? Math.max(0, list.length - taskSlots) : 0; i < list.length; i++) {
-    const { time, slot, gap } = list[i]
-    if (time < start) continue
-    plot.from = Math.min(plot.from, time)
-    const dl = task ? (task.values?.[slot] ?? 0) : list[i].down
-    const ul = task ? (task.values?.[slot + 1] ?? 0) : list[i].up
-    if (gap || !Number.isFinite(dl)) down = undefined
-    if (gap || !Number.isFinite(ul)) up = undefined
-    if (Number.isFinite(dl)) {
-      if (!down) plot.down.push((down = []))
-      down.push([time, dl])
-    }
-    if (Number.isFinite(ul)) {
-      if (!up) plot.up.push((up = []))
-      up.push([time, ul])
-    }
+  for (const frame of list) {
+    const { time, slot } = frame
+    if (task && time < task.since) continue
+    const down = task ? (task.values?.[slot] ?? 0) : frame.down
+    const up = task ? (task.values?.[slot + 1] ?? 0) : frame.up
+    if (Number.isFinite(down)) plot.down.push([time, down])
+    else plot.down.length = 0
+    if (Number.isFinite(up)) plot.up.push([time, up])
+    else plot.up.length = 0
   }
   return plot
 }

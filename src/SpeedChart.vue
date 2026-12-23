@@ -1,58 +1,46 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { speedPlot, speedsPaused, type Trace } from './speeds.ts'
+import { speedPlot, speedsPaused } from './speeds.ts'
+import { speedPath } from './speedPath.ts'
 import { rate } from './store.ts'
 
 type Direction = 'down' | 'up'
 const props = defineProps<{ hash?: string; direction?: Direction; mini?: boolean; rail?: boolean }>()
 const id = useId()
 const labels = { down: '下载', up: '上传' }
-const data = computed(() => speedPlot(props.hash, props.mini || props.rail ? 5 : 15))
+const data = computed(() => speedPlot(props.hash))
 const directions = computed<Direction[]>(() => (props.direction ? [props.direction] : ['down', 'up']))
-const elapsed = computed(() => data.value.to - data.value.from)
+const from = computed(() =>
+  Math.min(...directions.value.map((key) => data.value[key][0]?.[0] ?? data.value.to)),
+)
+const elapsed = computed(() => data.value.to - from.value)
 const peaks = computed(() =>
   directions.value.map((key) => {
-    let max: number | null = null
-    for (const line of data.value[key]) for (const [, value] of line) max = Math.max(max ?? 0, value)
+    const samples = data.value[key]
+    const max = samples.length ? Math.max(...samples.map(([, value]) => value)) : null
     return { key, max }
   }),
 )
 const peak = computed(() => Math.max(...peaks.value.map(({ max }) => max ?? 0)))
-
-// Keep the measured time spacing, even when a manual refresh lands between polls.
-function path(trace: Trace) {
-  const points = trace.map(([time, value]) => {
-    const x = elapsed.value ? 4 + (312 * (time - data.value.from)) / elapsed.value : 316
-    const y = 96 - (92 * value) / (peak.value || 1)
-    return [x.toFixed(2), y.toFixed(2)]
-  })
-  const last = points.at(-1)!
-  const stroke = 'M' + points.join('L')
-  return {
-    stroke: points.length > 1 ? stroke : '',
-    area: points.length > 1 ? stroke + 'V96H' + points[0][0] + 'Z' : '',
-    dot: points.length === 1 || trace.at(-1)![0] === data.value.to ? 'M' + last + 'h0' : '',
-  }
-}
 const lines = computed(() =>
   directions.value.map((key) => ({
     key,
     fill: id + key,
-    segments: data.value[key].map(path),
+    ...speedPath(data.value[key], from.value, data.value.to, peak.value),
   })),
 )
 const note = computed(() => {
   if (speedsPaused.value) return '同步中断'
-  if (!lines.value.some((line) => line.segments.length)) return '暂无速度数据'
+  if (!lines.value.some((line) => line.dot)) return '暂无速度数据'
   if (!peak.value && peaks.value.some(({ max }) => max === null)) return '部分速度数据缺失'
   if (!peak.value) return props.direction ? '暂无' + labels[props.direction] : '暂无传输'
-  if (!lines.value.some((line) => line.segments.some((p) => p.stroke))) return '等待下一次同步'
+  if (!lines.value.some((line) => line.stroke)) return '等待下一次同步'
   return ''
 })
 function ago(ms: number) {
   const seconds = Math.round(ms / 1000)
   if (seconds < 1) return '不足 1 秒前'
-  return seconds < 60 ? seconds + ' 秒前' : Number((seconds / 60).toFixed(1)) + ' 分钟前'
+  return seconds + ' 秒前'
 }
 const description = computed(() => {
   const title = directions.value.map((key) => labels[key]).join('与') + '速度趋势'
@@ -85,27 +73,25 @@ const description = computed(() => {
               <stop offset="1" stop-color="currentColor" stop-opacity=".012" />
             </linearGradient>
           </defs>
-          <g v-for="(segment, index) in line.segments" :key="index">
-            <path v-if="!mini && segment.area" :d="segment.area" :fill="'url(#' + line.fill + ')'" />
-            <path
-              v-if="segment.stroke"
-              :d="segment.stroke"
-              fill="none"
-              stroke="currentColor"
-              :stroke-width="mini ? 1.4 : 1.9"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-              vector-effect="non-scaling-stroke"
-            />
-            <path
-              v-if="segment.dot"
-              :d="segment.dot"
-              stroke="currentColor"
-              :stroke-width="mini ? 3 : 6"
-              stroke-linecap="round"
-              vector-effect="non-scaling-stroke"
-            />
-          </g>
+          <path v-if="!mini && line.area" :d="line.area" :fill="'url(#' + line.fill + ')'" />
+          <path
+            v-if="line.stroke"
+            :d="line.stroke"
+            fill="none"
+            stroke="currentColor"
+            :stroke-width="mini ? 1.4 : 1.9"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+            vector-effect="non-scaling-stroke"
+          />
+          <path
+            v-if="line.dot"
+            :d="line.dot"
+            stroke="currentColor"
+            :stroke-width="mini ? 3 : 6"
+            stroke-linecap="round"
+            vector-effect="non-scaling-stroke"
+          />
         </g>
       </svg>
       <span class="chart-note" v-if="!mini && note">{{ note }}</span>
@@ -116,7 +102,7 @@ const description = computed(() => {
     </span>
     <span v-if="!mini" class="chart-times" aria-hidden="true">
       <span>{{ elapsed && !speedsPaused ? ago(elapsed) : '' }}</span>
-      <template v-if="!speedsPaused && !rail && !hash && elapsed >= 180000">
+      <template v-if="!speedsPaused && !rail && !hash && elapsed >= 6000">
         <span>{{ ago((elapsed * 2) / 3) }}</span><span>{{ ago(elapsed / 3) }}</span>
       </template>
       <span>{{ speedsPaused ? '上次同步' : '现在' }}</span>

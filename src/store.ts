@@ -431,6 +431,11 @@ export function dismiss() {
 let timer: ReturnType<typeof setTimeout>
 let generation = 0
 let active: Promise<void> | undefined
+let samplingSession = 0
+function interruptSampling() {
+  samplingSession++
+  breakSpeeds()
+}
 function forget(next: 'login' | 'stopped' = 'login') {
   generation++
   clearTimeout(notification)
@@ -470,6 +475,7 @@ export async function preferences() {
   return settings
 }
 async function poll(id: number) {
+  const session = samplingSession
   try {
     const first = ui.session !== 'ready'
     const snap = await api.get<Snapshot>('sync/maindata', { rid: db.value.rid })
@@ -487,7 +493,8 @@ async function poll(id: number) {
       ui.apiVersion = version
     }
     merge(db.value, snap)
-    if (!document.hidden) recordSpeeds(db.value)
+    // Keep the incremental qB snapshot, but never chart a response requested before suspension.
+    if (!document.hidden && session === samplingSession) recordSpeeds(db.value)
     triggerRef(db)
     ui.problem = ''
     ui.session = 'ready'
@@ -497,7 +504,7 @@ async function poll(id: number) {
       forget()
       return
     }
-    breakSpeeds()
+    interruptSampling()
     ui.problem = errorText(e)
     if (ui.session !== 'ready') ui.session = 'offline'
   } finally {
@@ -621,16 +628,16 @@ export function connect() {
   void refresh()
   document.addEventListener('visibilitychange', () => {
     clearTimeout(timer)
-    if (document.hidden) breakSpeeds()
+    if (document.hidden) interruptSampling()
     else if (canPoll()) void refresh(true)
   })
-  window.addEventListener('offline', breakSpeeds)
+  window.addEventListener('offline', interruptSampling)
   window.addEventListener('online', () => {
     if (canPoll()) void refresh(true)
   })
   window.addEventListener('pageshow', (e) => {
     if (e.persisted && canPoll()) {
-      breakSpeeds()
+      interruptSampling()
       void refresh(true)
     }
   })
