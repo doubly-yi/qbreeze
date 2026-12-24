@@ -31,6 +31,7 @@ import {
 import { api, ApiError, errorText, hashes, type Params, type QSettings } from './api.ts'
 import { format } from './columns.ts'
 import { configuredName, readDisplay } from './display.ts'
+import { useDisplaySync } from './displaySync.ts'
 import { publicPrefs } from './admin.ts'
 import { currentFrame, frames, pushFrame, subpage } from './navigation.ts'
 
@@ -43,32 +44,9 @@ export const mobile = ref(mobileQuery.matches)
 const dark = ref(darkQuery.matches)
 mobileQuery.addEventListener('change', () => (mobile.value = mobileQuery.matches))
 darkQuery.addEventListener('change', () => (dark.value = darkQuery.matches))
-const storageKey = 'qbreeze-v1:' + location.pathname
-function readOptions() {
-  try {
-    return readDisplay(JSON.parse(localStorage.getItem(storageKey) ?? '{}'))
-  } catch {
-    return readDisplay(null)
-  }
-}
-export const options = reactive(readOptions())
+const displaySync = useDisplaySync(mobile, () => facets.value.sites.map(([host]) => host))
+export const { options, enabled: syncEnabled, status: syncStatus } = displaySync
 export const themeLabels: Record<string, string> = { auto: '跟随系统', light: '浅色', dark: '深色' }
-filter.sort = options.sort
-filter.desc = options.desc
-watch(
-  () => [filter.sort, filter.desc],
-  () => {
-    options.sort = filter.sort
-    options.desc = filter.desc
-  },
-)
-watch(options, (value) => {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(value))
-  } catch {
-    /* Private browsing can deny storage */
-  }
-})
 watchEffect(() => {
   const useDark = options.theme === 'auto' ? dark.value : options.theme === 'dark'
   document.documentElement.className =
@@ -146,7 +124,7 @@ export const showingPage = computed(
 )
 export const pageOrder = computed(() => ['transfers', 'global', 'settings'].indexOf(phonePage.value))
 export const all = computed(() => Array.from(db.value.torrents.values()))
-// Keep the installed configuration separate from the user's local overrides and backups.
+// Keep the installed configuration separate from the user's synced overrides.
 const siteDefaults = shallowRef<Aliases>({})
 async function loadSiteDefaults() {
   try {
@@ -274,7 +252,25 @@ export function inspect(t: Torrent) {
   else if (ui.peek) ui.peek = ''
   else return changeDetail(ui.detail === t.hash ? '' : t.hash)
 }
+filter.sort = options.sort
+filter.desc = options.desc
+let restoringOrder = false
+watch(
+  () => [options.sort, options.desc] as const,
+  ([sort, desc]) => {
+    if (filter.sort === sort && filter.desc === desc) return
+    restoringOrder = true
+    Object.assign(filter, { sort, desc })
+  },
+)
 watch(filter, () => {
+  // A background sort update must not dismiss a task or cancel a selection.
+  if (restoringOrder) {
+    restoringOrder = false
+    return
+  }
+  options.sort = filter.sort
+  options.desc = filter.desc
   cancelSelect()
   ui.scrollReset++
   ui.peek = ''
@@ -439,6 +435,7 @@ function interruptSampling() {
 }
 function forget(next: 'login' | 'stopped' = 'login') {
   generation++
+  displaySync.pause(true)
   clearTimeout(notification)
   ui.notice = ''
   ui.noticeTask = ''
@@ -499,6 +496,7 @@ async function poll(id: number) {
     triggerRef(db)
     ui.problem = ''
     ui.session = 'ready'
+    displaySync.connect()
   } catch (e) {
     if (id !== generation) return
     if (e instanceof ApiError && [401, 403].includes(e.status)) {
@@ -506,6 +504,7 @@ async function poll(id: number) {
       return
     }
     interruptSampling()
+    displaySync.pause()
     ui.problem = errorText(e)
     if (ui.session !== 'ready') ui.session = 'offline'
   } finally {
@@ -626,20 +625,27 @@ export function command(
   return run(() => api.post('torrents/' + name, { hashes: hashes(ids), ...params }), message, close)
 }
 export function connect() {
+  function resume() {
+    if (!canPoll()) return
+    void refresh(true)
+  }
   void refresh()
   document.addEventListener('visibilitychange', () => {
     clearTimeout(timer)
-    if (document.hidden) interruptSampling()
-    else if (canPoll()) void refresh(true)
+    if (document.hidden) {
+      interruptSampling()
+      displaySync.flush()
+    } else resume()
   })
-  window.addEventListener('offline', interruptSampling)
-  window.addEventListener('online', () => {
-    if (canPoll()) void refresh(true)
+  window.addEventListener('offline', () => {
+    interruptSampling()
+    displaySync.pause()
   })
+  window.addEventListener('online', resume)
   window.addEventListener('pageshow', (e) => {
     if (e.persisted && canPoll()) {
       interruptSampling()
-      void refresh(true)
+      resume()
     }
   })
 }

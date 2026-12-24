@@ -11,6 +11,17 @@ const expanded = ref('')
 const announcement = ref('')
 const list = ref<HTMLElement>()
 let restoreWidths = false
+watch(
+  () => options.columns,
+  (columns, previous) => {
+    if (
+      !restoreWidths &&
+      draft.value.length === previous.length &&
+      draft.value.every((key, i) => key === previous[i])
+    )
+      draft.value = [...columns]
+  },
+)
 protectChanges(
   () =>
     mobile.value &&

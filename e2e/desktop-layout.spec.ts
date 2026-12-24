@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { mock } from './fixture'
+import { isWrite, mock } from './fixture'
 
 test('桌面同时显示双向速度和概览，收起后仍可打开全局控制并记住布局', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 840 })
@@ -33,7 +33,7 @@ test('桌面同时显示双向速度和概览，收起后仍可打开全局控�
   await expect(page.getByRole('searchbox')).toBeFocused()
   await page.setViewportSize({ width: 1440, height: 840 })
   await expect(rail).toBeVisible()
-  expect(calls.filter((call) => call.method === 'POST')).toEqual([])
+  expect(calls.filter(isWrite)).toEqual([])
 })
 
 function geometry(page: Page) {

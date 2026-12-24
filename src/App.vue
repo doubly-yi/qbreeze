@@ -17,6 +17,7 @@ import {
   viewAdded,
 } from './store.ts'
 import { errorText } from './api.ts'
+import { checkUpdates } from './updates.ts'
 import Desktop from './Desktop.vue'
 import Phone from './Phone.vue'
 import MobileNav from './MobileNav.vue'
@@ -28,6 +29,11 @@ import { useMobileBack } from './back.ts'
 import { useViewport } from './viewport.ts'
 useMobileBack()
 useViewport()
+watch(
+  () => ui.session === 'ready',
+  () => void checkUpdates(),
+  { once: true },
+)
 const username = ref(''),
   password = ref(''),
   loginError = ref(''),

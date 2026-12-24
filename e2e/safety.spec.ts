@@ -1,28 +1,23 @@
 import { test, expect, type Page } from '@playwright/test'
-import { mock, id } from './fixture'
+import { isWrite, mock, id } from './fixture'
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
-test('设备间显示偏好仅手动备份，拒绝写入其他客户端数据', async ({ page }) => {
-  const { calls } = await mock(page)
-  let saved: Record<string, any> = {}
-  await page.route('**/api/v2/clientdata/store', (r) => {
-    saved = JSON.parse(new URLSearchParams(r.request().postData()!).get('data')!)
-    return r.fulfill({ status: 200, body: '' })
-  })
-  await page.route('**/api/v2/clientdata/load', (r) => r.fulfill({ json: saved }))
+test('自动同步仅写入修改过的显示偏好，不触碰其他客户端和 qB 设置', async ({ page }) => {
+  const { calls, clientData } = await mock(page, undefined, { other: 'secret' })
   await page.goto('/')
   await btn(page, '设置').click()
   await btn(page, '界面与显示').click()
-  await btn(page, '深色').click()
-  await btn(page, '备份显示偏好').click()
-  await page.getByRole('alertdialog').getByRole('button', { name: '确认', exact: true }).click()
-  await expect.poll(() => Object.keys(saved)).toEqual(['qbreeze.display.v1'])
-  expect(JSON.stringify(saved)).not.toContain('secret')
+  await expect(page.getByText('已同步', { exact: true })).toBeVisible()
   await btn(page, '浅色').click()
-  await btn(page, '恢复显示偏好').click()
-  await page.getByRole('alertdialog').getByRole('button', { name: '确认', exact: true }).click()
+  await btn(page, '深色').click()
+  await expect.poll(() => clientData).toEqual({ other: 'secret', 'qbreeze.display.v2.theme': 'dark' })
+  const writes = calls.filter(isWrite)
+  expect(writes.map((c) => c.path)).toEqual(['clientdata/store'])
+  expect(JSON.parse(new URLSearchParams(writes[0].body).get('data')!)).toEqual({
+    'qbreeze.display.v2.theme': 'dark',
+  })
+  await page.reload()
   await expect(page.locator('html')).toHaveClass(/dark/)
-  expect(calls.some((c) => c.path === 'app/setPreferences')).toBe(false)
 })
 test('全局限速被服务端忽略时提示核对', async ({ page }) => {
   await mock(page)

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mock } from './fixture'
+import { isWrite, mock } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const checkbox = (page: Page, name: string) => page.getByRole('checkbox', { name, exact: true })
@@ -34,7 +34,7 @@ test('显示列仅搜索不提示，新增显示列后切页可取消或明确�
   await answer(page, '确认')
   await open(page, '桌面显示列')
   await expect(checkbox(page, '标签')).not.toBeChecked()
-  expect(calls.filter((c) => c.method === 'POST')).toEqual([])
+  expect(calls.filter(isWrite)).toEqual([])
 })
 
 test('仅调整列顺序也受保护，完成后可正常切页并保留顺序', async ({ page }) => {
@@ -103,5 +103,8 @@ test('站点简称在切页和更换编辑对象前确认，保存、取消和�
   await alias(page).fill('自定义')
   await button(page, '全局概览').click()
   await expect(page.getByRole('region', { name: '全局概览' })).toBeVisible()
-  expect(calls.filter((c) => c.method === 'POST')).toEqual([])
+  await expect.poll(() => calls.filter(isWrite).map((c) => c.path)).toEqual(['clientdata/store'])
+  expect(JSON.parse(new URLSearchParams(calls.find(isWrite)!.body).get('data')!)).toEqual({
+    'qbreeze.display.v2.aliases.aurora.example': '自定义',
+  })
 })

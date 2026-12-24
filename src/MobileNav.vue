@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { availableUpdate } from './updates.ts'
 import { ArrowDownUp, ChartNoAxesColumn, Plus, Settings } from '@lucide/vue'
 import { ui, openAdd, phonePage, switchPage, showingPage, selectingTransfers } from './store.ts'
 import BatchButtons from './BatchButtons.vue'
@@ -16,7 +17,8 @@ const destinations = [
         v-for="[id, title, label, icon] in destinations"
         :key="id"
         class="navitem"
-        :class="{ 'nav-on': phonePage === id }"
+        :class="{ 'nav-on': phonePage === id, 'has-update': id === 'settings' && availableUpdate }"
+        :aria-description="id === 'settings' && availableUpdate ? '有新版本' : undefined"
         :aria-label="label"
         :aria-current="phonePage === id ? 'page' : undefined"
         :disabled="ui.saving"
@@ -30,3 +32,19 @@ const destinations = [
     </div>
   </footer>
 </template>
+<style scoped>
+.has-update {
+  position: relative;
+}
+.has-update::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 21px);
+  left: calc(50% + 9px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+</style>

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mock } from './fixture'
+import { isWrite, mock } from './fixture'
 
 test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
 
@@ -91,7 +91,7 @@ test('概览只显示本次同步的速率，中断时保护限速草稿，恢�
   await page.locator('.task').first().click()
   await detail.getByRole('button', { name: '关闭' }).click()
   await expect(page.locator('.mobile-foot [aria-current="page"]')).toHaveText('传输')
-  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+  expect(calls.filter(isWrite)).toHaveLength(0)
 })
 
 test('未报告上传速度时不声称空闲，缺失的限速方向不误写为不限速', async ({ page }) => {
@@ -122,7 +122,7 @@ test('未报告上传速度时不声称空闲，缺失的限速方向不误写�
   await download.fill('2')
   await submit.click()
   await expect(page.getByRole('status')).toHaveText('已提交全局限速')
-  expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([
+  expect(calls.filter(isWrite).map((c) => [c.path, c.body])).toEqual([
     ['transfer/setDownloadLimit', 'limit=2048'],
   ])
 })
@@ -140,7 +140,7 @@ test('两个方向的全局限速之间切换模式时，只提交先前确认�
   await panel.getByLabel('全局上传限速').fill('4')
   await panel.getByRole('button', { name: '应用限速' }).click()
   await expect(page.getByText(/下载限速已更新，限速模式已变化/)).toBeVisible()
-  expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['transfer/setDownloadLimit'])
+  expect(calls.filter(isWrite).map((c) => c.path)).toEqual(['transfer/setDownloadLimit'])
   await expect(panel.getByLabel('全局上传限速')).toHaveValue('4')
 })
 
@@ -173,7 +173,7 @@ test('取不到限速模式时保留只读显示，手动刷新确认模式后�
   readMode = '0'
   await panel.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(mode).not.toBeChecked()
-  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+  expect(calls.filter(isWrite)).toHaveLength(0)
 })
 
 test('同一任务完成后由下载进度切到做种，停止后不再显示实时上传', async ({ page }) => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { availableUpdate } from './updates.ts'
 import Choice from './Choice.vue'
 import { numericItems, type Item } from './choice.ts'
 import { ref, computed, onMounted, onScopeDispose, watch, shallowRef } from 'vue'
@@ -613,8 +614,10 @@ function readonlyText(k: string) {
         </template>
       </template>
       <div v-if="!showing" class="settings-info">
-        <button class="menu-row" @click="open('about')">
-          <Info :size="17" />关于微风<span class="grow" /><ChevronRight :size="16" />
+        <button class="menu-row" aria-label="关于微风" @click="open('about')">
+          <Info :size="17" />关于微风<span class="grow" /><small v-if="availableUpdate"
+            >新版 {{ availableUpdate }}</small
+          ><ChevronRight :size="16" />
         </button>
         <button class="menu-row" @click="leave"><LogOut :size="17" />退出登录</button>
       </div>

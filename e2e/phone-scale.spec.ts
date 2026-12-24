@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { mock } from './fixture'
+import { isWrite, mock } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const viewport = (page: Page) => page.locator('meta[name=viewport]')
@@ -148,7 +148,7 @@ test.describe('手机页面缩放', () => {
       await expect(page.locator('.swipe-act')).toHaveCount(0)
     }
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    expect(calls.filter((c) => c.method === 'POST')).toEqual([])
+    expect(calls.filter(isWrite)).toEqual([])
     // The next action may be a real mouse click on a hybrid device.
     await first.click()
     await expect(page.locator('.detail-pages')).toBeVisible()

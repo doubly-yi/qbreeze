@@ -12,7 +12,7 @@ async function edit(page: Page) {
 }
 test.use({ viewport: { width: 375, height: 812 } })
 test('预置简称开箱可用，手动改名优先，清空后恢复，原始 Tracker 和标签不改', async ({ page }) => {
-  const { rows, calls } = await mock(page)
+  const { rows, calls, clientData } = await mock(page)
   rows[0].tracker = 'https://' + host + ':443/secret/announce'
   rows[0].tags = '另一个标签'
   await page.goto('/')
@@ -25,17 +25,17 @@ test('预置简称开箱可用，手动改名优先，清空后恢复，原始 T
   await field.fill('自定名称')
   await btn(page, '保存').click()
   await expect(row).toContainText('自定名称')
+  await expect.poll(() => clientData['qbreeze.display.v2.aliases.' + host]).toBe('自定名称')
   await page.reload()
   await expect(page.locator('.task .metadata b').first()).toContainText('自定名称')
   await (await edit(page)).click()
   await field.fill('')
   await btn(page, '保存').click()
   await expect(row).toContainText('馒头')
+  await expect.poll(() => clientData['qbreeze.display.v2.aliases.' + host]).toBe(false)
   await page.reload()
   await expect(page.locator('.task .metadata b').first()).toContainText('馒头')
-  expect(
-    calls.filter((c) => /setTags|editTracker|addTrackers|setPreferences|clientdata\/store/.test(c.path)),
-  ).toEqual([])
+  expect(calls.filter((c) => /setTags|editTracker|addTrackers|setPreferences/.test(c.path))).toEqual([])
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('qbreeze-v1:/') ?? '{}').aliases)).toEqual(
     {},
   )

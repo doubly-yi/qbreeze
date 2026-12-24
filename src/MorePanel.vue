@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { availableUpdate, checking, checkMessage, checkUpdates } from './updates.ts'
 import Choice from './Choice.vue'
 import { ref, computed, onMounted } from 'vue'
 import { Search, Rss, FilePlus2, Tags, NotebookText, ChevronRight, Globe, Columns3 } from '@lucide/vue'
-import { open, ui, options, themeLabels, ask, report, mobile, run, filter, type Panel } from './store.ts'
-import { readDisplay, displayKey } from './display.ts'
+import { open, ui, options, themeLabels, report, mobile, syncEnabled, syncStatus, type Panel } from './store.ts'
 import { api } from './api.ts'
 import Brand from './Brand.vue'
 import { version } from '../package.json'
@@ -32,29 +32,6 @@ onMounted(async () => {
     }
   }
 })
-async function syncDisplay(save: boolean) {
-  const msg = save
-    ? '用本设备的主题、列和列宽、排序、刷新间隔、单位和站点简称覆盖 qB 中的显示偏好备份？其他登录此 qB 的设备可以读取备份。'
-    : '用 qB 中保存的备份替换本浏览器的显示偏好？'
-  if (!(await ask(msg))) return
-  await run(
-    async () => {
-      if (save) {
-        await api.post('clientdata/store', { data: JSON.stringify({ [displayKey]: readDisplay(options) }) })
-      } else {
-        const data = await api.post('clientdata/load', { keys: JSON.stringify([displayKey]) })
-        if (!data[displayKey] || typeof data[displayKey] !== 'object')
-          throw new Error('qB 中还没有显示偏好备份')
-        const restored = readDisplay(data[displayKey])
-        Object.assign(options, restored)
-        Object.assign(filter, { sort: restored.sort, desc: restored.desc })
-      }
-    },
-    save ? '已备份显示偏好' : '已恢复显示偏好',
-    false,
-    false,
-  )
-}
 const refreshItems = [
   [0, '跟随 qB'],
   ...[1, 2, 3, 5, 10, 30].map((v) => [v * 1000, v + ' 秒'] as const),
@@ -89,18 +66,33 @@ const refreshItems = [
     <button class="menu-row" @click="open('sites', [], 'aliases')">
       <Globe :size="17" />站点简称<span class="grow" /><ChevronRight :size="15" />
     </button>
-    <div class="section-label">跨设备使用</div>
-    <p class="explain">显示偏好默认只保存在本机。可手动备份到 qB，在另一台设备上恢复。</p>
-    <div class="pair" style="margin-top: 12px">
-      <button class="outline" :disabled="ui.saving" @click="syncDisplay(true)">备份显示偏好</button>
-      <button class="outline" :disabled="ui.saving" @click="syncDisplay(false)">恢复显示偏好</button>
-    </div>
+    <div class="section-label">显示偏好</div>
+    <label class="switch-row">
+      <span
+        >跨设备同步<small aria-live="polite">{{ syncEnabled ? syncStatus : '仅保存在本机' }}</small></span
+      >
+      <input class="switch" type="checkbox" aria-label="跨设备同步" v-model="syncEnabled" />
+    </label>
   </div>
   <div v-else-if="panel === 'about'" class="panel-main">
     <Brand />
     <div class="section-label">版本</div>
     <div class="kv">
       <span>微风</span><strong>v{{ version }} · MIT</strong>
+    </div>
+    <div class="kv">
+      <div aria-live="polite">
+        <span v-if="checkMessage" class="sub">{{ checkMessage }}</span>
+        <a
+          v-else
+          class="text-link"
+          :href="'https://github.com/doubly-yi/qbreeze/releases/tag/' + availableUpdate"
+          target="_blank"
+          rel="noopener noreferrer"
+          >查看新版 {{ availableUpdate }}</a
+        >
+      </div>
+      <button class="text-link" :disabled="checking" @click="checkUpdates()">检查更新</button>
     </div>
     <div class="kv">
       <span>qBittorrent</span><strong>{{ ui.version }}</strong>

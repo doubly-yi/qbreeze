@@ -5,6 +5,9 @@ export const displayKey = 'qbreeze.display.v1'
 export function minWidth(key: string) {
   return key === 'name' ? 165 : Math.max(64, columns[key].length * 13 + 23)
 }
+export function aliasHost(host: string) {
+  return /^[a-z0-9.[\]:_-]{1,253}$/i.test(host) && host !== '__proto__'
+}
 export function readDisplay(input: unknown) {
   const raw = input && typeof input === 'object' ? (input as Record<string, any>) : {}
   const valid = Array.isArray(raw.columns)
@@ -17,13 +20,7 @@ export function readDisplay(input: unknown) {
       widths[key] = Math.round(width)
   }
   for (const [key, value] of Object.entries(raw.aliases || {})) {
-    if (
-      /^[a-z0-9.[\]:_-]{1,253}$/i.test(key) &&
-      typeof value === 'string' &&
-      value.trim() &&
-      key !== '__proto__'
-    )
-      aliases[key] = value.trim().slice(0, 32)
+    if (aliasHost(key) && typeof value === 'string' && value.trim()) aliases[key] = value.trim().slice(0, 32)
   }
   return {
     theme: raw.theme === 'dark' ? 'dark' : raw.theme === 'light' ? 'light' : 'auto',

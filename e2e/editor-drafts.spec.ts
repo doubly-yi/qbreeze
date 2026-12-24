@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { mock } from './fixture'
+import { isWrite, mock } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const back = (page: Page) => button(page, '返回上一级').click()
@@ -23,7 +23,7 @@ async function openTool(page: Page, name: string) {
   await button(page, '设置').click()
   await button(page, '工具').click()
   await button(page, name).click()
-  return () => calls.filter((c) => c.method === 'POST').map((c) => c.path)
+  return () => calls.filter(isWrite).map((c) => c.path)
 }
 test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
 

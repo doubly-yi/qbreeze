@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { mock } from './fixture'
+import { isWrite, mock } from './fixture'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const active = (p: Page) => p.locator('.mobile-foot [aria-current="page"]')
 test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
@@ -94,7 +94,7 @@ test('桌面选中任务后缩至手机，设置页保留导航且不会操作�
   await expect(page.locator('.multi-foot')).toBeVisible()
   await button(page, '取消').click()
   await expect(active(page)).toHaveText('传输')
-  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+  expect(calls.filter(isWrite)).toHaveLength(0)
 })
 
 test('从手机设置内部添加成功仍回到原页面', async ({ page }) => {

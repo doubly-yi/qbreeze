@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Choice from './Choice.vue'
 import ColumnOrder from './ColumnOrder.vue'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useSubpage } from './navigation.ts'
 import {
   Check,
@@ -52,6 +52,20 @@ const matches = computed(() =>
   ),
 )
 const draft = ref(JSON.parse(JSON.stringify(filter)) as typeof filter)
+// Follow background updates only while the corresponding input is untouched.
+watch(
+  () => [filter.sort, filter.desc] as const,
+  ([sort, desc], [oldSort, oldDesc]) => {
+    if (draft.value.sort === oldSort && draft.value.desc === oldDesc) Object.assign(draft.value, { sort, desc })
+  },
+)
+watch(
+  () => options.aliases,
+  (aliases, previous) => {
+    const host = editing.value
+    if (host && aliasDraft.value === (previous[host] || '')) aliasDraft.value = aliases[host] || ''
+  },
+)
 const step = ref<Facet | 'excludeTags' | ''>('')
 const selectedFacet = computed(() => (step.value === 'excludeTags' ? 'labels' : (step.value as Facet)))
 function backToFilters() {

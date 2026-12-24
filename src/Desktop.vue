@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { availableUpdate } from './updates.ts'
 import { computed, ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import {
   ArrowDown,
@@ -212,7 +213,9 @@ watch(
         </div>
       </div>
       <div class="pc-tools">
-        <button class="side-row" @click="open('settings')"><Settings :size="16" />设置</button>
+        <button class="side-row" aria-label="设置" @click="open('settings')">
+          <Settings :size="16" />设置<small v-if="availableUpdate">有新版本</small>
+        </button>
       </div>
     </aside>
     <main class="pc-main">

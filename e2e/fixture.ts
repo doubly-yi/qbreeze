@@ -56,7 +56,17 @@ export function jobs() {
     }
   })
 }
-export async function mock(page: Page, options = { auth: true, deleteFiles: false }) {
+// qB accepts a POST body to read a long list of preference keys without putting hosts in the URL.
+export const isWrite = (call: { method: string; path: string }) =>
+  call.method === 'POST' && call.path !== 'clientdata/load'
+export async function mock(
+  page: Page,
+  options = { auth: true, deleteFiles: false },
+  clientData: Record<string, unknown> = {},
+) {
+  await page.route('https://api.github.com/**', (r) =>
+    r.fulfill({ json: { tag_name: 'v0.3.4', draft: false, prerelease: false } }),
+  )
   let auth = options.auth
   const rows = jobs()
   const calls: { path: string; body: string; method: string }[] = []
@@ -99,6 +109,16 @@ export async function mock(page: Page, options = { auth: true, deleteFiles: fals
     }
     if (!auth) return route.fulfill({ status: 403, body: 'Forbidden' })
     if (path === 'auth/logout') auth = false
+    if (path === 'clientdata/load') {
+      const keys: string[] = JSON.parse(p.get('keys') || url.searchParams.get('keys') || '[]')
+      return ok(
+        Object.fromEntries(keys.filter((k) => Object.hasOwn(clientData, k)).map((k) => [k, clientData[k]])),
+      )
+    }
+    if (path === 'clientdata/store') {
+      Object.assign(clientData, JSON.parse(p.get('data')!))
+      return route.fulfill({ status: 204 })
+    }
     if (path === 'app/preferences') return ok(prefs)
     if (path === 'app/setPreferences') Object.assign(prefs, JSON.parse(p.get('json')!))
     if (path === 'app/version') return ok('v5.2.3')
@@ -179,5 +199,5 @@ export async function mock(page: Page, options = { auth: true, deleteFiles: fals
     if (req.method() === 'POST') return ok('')
     return ok([])
   })
-  return { calls, rows, prefs }
+  return { calls, rows, prefs, clientData }
 }
