@@ -115,7 +115,7 @@ async function show() {
   menuName.value =
     anchor.getAttribute('aria-label') ||
     Array.from(labelNodes ?? [])
-      .filter((node) => !node.contains(anchor))
+      .filter((node) => node.nodeType !== Node.COMMENT_NODE && !node.contains(anchor))
       .map((node) => node.textContent)
       .join('')
       .trim()
@@ -191,6 +191,7 @@ function key(e: KeyboardEvent) {
     class="control choice-button"
     type="button"
     role="combobox"
+    tabindex="0"
     :id="id"
     aria-haspopup="listbox"
     :aria-expanded="open"

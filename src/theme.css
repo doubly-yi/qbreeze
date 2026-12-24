@@ -1006,6 +1006,12 @@ html[data-fixed-scale] .sheet textarea.line-field {
     min-height: 48px;
   }
 }
+@container (max-width: 275px) {
+  .seeding-stats {
+    gap: 4px;
+    letter-spacing: -0.4px;
+  }
+}
 @media (max-height: 480px) {
   .mobile-head,
   .mobile-tabs {
