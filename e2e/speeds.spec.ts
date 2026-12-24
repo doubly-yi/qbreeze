@@ -41,6 +41,8 @@ for (const phone of [true, false]) {
       await page.goto('/')
       if (phone) await page.getByRole('button', { name: '全局概览', exact: true }).tap()
       const chart = page.locator(phone ? '.speed-chart.combined' : '.speed-chart.rail')
+      const rates = page.locator('.chart-key b')
+      if (!phone) await expect(rates).toHaveText(['0 B/s', '12 MB/s'])
       const image = chart.getByRole('img')
       const strokes = chart.locator('path[stroke-linejoin]')
       await expect(image).toHaveAccessibleName(/等待下一次同步/)
@@ -57,6 +59,7 @@ for (const phone of [true, false]) {
       if (phone) {
         await expect(chart.locator('.chart-times > span')).toHaveText(['60 秒前', '40 秒前', '20 秒前', '现在'])
       } else {
+        await expect(rates).toHaveText(['0 B/s', '6 MB/s'])
         const mini = page.locator('#desktop-speeds .speed-chart.tiny').last()
         await expect(mini.getByRole('img')).toHaveAccessibleName(/60 秒前至今.*峰值 6 MB\/s/)
         await expect(mini.locator('path[stroke-linejoin]')).toHaveAttribute('d', stroke!)
@@ -67,6 +70,7 @@ for (const phone of [true, false]) {
       }
       await visibility(page, true)
       await expect(image).toHaveAccessibleName(/同步中断/)
+      if (!phone) await expect(rates).toHaveText(['—', '—'])
       await page.clock.setFixedTime(timeAt(65))
       await visibility(page, false)
       await expect(image).toHaveAccessibleName(/等待下一次同步.*上传峰值 7 MB\/s/)

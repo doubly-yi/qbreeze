@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowDown, ArrowUp } from '@lucide/vue'
-import { db, rate } from './store.ts'
-import { speedsPaused } from './speeds.ts'
+import { db, currentRate } from './store.ts'
 import SpeedChart from './SpeedChart.vue'
 import MetricValue from './MetricValue.vue'
 
@@ -14,7 +13,7 @@ const directions = [
 const rates = computed(() =>
   directions.map((d) => {
     const current = db.value.server[d.field]
-    return { ...d, value: !speedsPaused.value && Number.isFinite(current) ? rate(current) : '—' }
+    return { ...d, value: currentRate(current) }
   }),
 )
 </script>

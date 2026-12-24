@@ -1,4 +1,4 @@
-import { recordSpeeds, resetSpeeds, breakSpeeds } from './speeds.ts'
+import { recordSpeeds, resetSpeeds, breakSpeeds, speedsPaused } from './speeds.ts'
 import { createFileDraft } from './filePlan.ts'
 import { closeChoice } from './choice.ts'
 import {
@@ -188,6 +188,7 @@ export const facets = computed(() => ({
 }))
 export const bytes = (n: number) => size(n, options.binary)
 export const rate = (n: number) => speed(n, options.binary)
+export const currentRate = (n: number) => (!speedsPaused.value && Number.isFinite(n) ? rate(n) : '—')
 export const cell = (t: Torrent, k: string) => format(t, k, options.binary, siteNames.value)
 export const site = (s: string) => alias(s, siteNames.value)
 export const number = (n: number) => n.toLocaleString('en-US')

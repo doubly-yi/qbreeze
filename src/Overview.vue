@@ -1,7 +1,21 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronRight, RefreshCw } from '@lucide/vue'
-import { db, all, counts, rows, bytes, rate, ui, number, open, run, refresh, protectChanges } from './store.ts'
+import {
+  db,
+  all,
+  counts,
+  rows,
+  bytes,
+  rate,
+  currentRate,
+  ui,
+  number,
+  open,
+  run,
+  refresh,
+  protectChanges,
+} from './store.ts'
 import { api, ApiError, errorText } from './api.ts'
 import { fraction, date, duration, type Torrent } from './model.ts'
 import { speedsPaused, uploadActivity } from './speeds.ts'
@@ -209,8 +223,12 @@ async function toggle() {
         >
       </div>
       <div class="chart-key">
-        <span class="download"><i />下载</span>
-        <span class="upload"><i />上传</span>
+        <span class="download"
+          ><i />下载 <b>{{ currentRate(s.dl_info_speed) }}</b></span
+        >
+        <span class="upload"
+          ><i />上传 <b>{{ currentRate(s.up_info_speed) }}</b></span
+        >
       </div>
       <SpeedChart rail />
     </template>
@@ -477,9 +495,15 @@ h3 {
   color: var(--up);
 }
 .chart-key {
-  gap: 15px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   margin-top: 13px;
   font-size: 12px;
+}
+.chart-key b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .chart-key i {
   height: 2px;
